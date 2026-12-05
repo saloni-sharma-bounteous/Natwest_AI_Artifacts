@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.division-agents.invalid/agent/v2/agent.schema.json",
+  "title": "Agent spec (LangGraph on AWS Bedrock)",
+  "description": "One file describes one LangGraph agent running on AWS Bedrock. Validated before any build or deploy. Secrets are never stored here; the spec names the environment variables or IAM roles that supply them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "build", "model", "system_prompt", "permissions", "limits"],
+  "properties": {
+    "name": {
+      "description": "Agent identifier. Also the image name and ingress host.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,62}$"
+    },
+    "version": {
+      "description": "The agent's own version. In image mode this is the container image tag.",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "description": {
+      "description": "Human-facing metadata. Does not steer routing.",
+      "type": "string",
+      "default": ""
+    },
+    "build": { "$ref": "#/$defs/Build" },
+    "model": { "$ref": "#/$defs/BedrockModel" },
+    "system_prompt": {
+      "description": "Path to the main agent's instructions file, relative to the agent directory.",
+      "type": "string",
+      "minLength": 1
+    },
+    "skills": {
+      "description": "Skill source directories, relative to the agent directory. Each holds one subdirectory per skill, each with a SKILL.md. Each subagent declares its own skills.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "default": []
+    },
+    "tools": {
+      "description": "Catalog of local Python tools, declared once and shared by name. Declaring a tool grants nothing: an agent can call it only if its own permissions.allow lists tool:<name>.",
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/Tool" }
+    },
+    "mcp_servers": {
+      "description": "Catalog of remote MCP servers, declared once and shared by name. Authentication is optional; see each server's auth. Declaring a server grants nothing: an agent can call its tools only if its own permissions.allow lists mcp:<server>.<tool>.",
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/McpServer" }
+    },
+    "permissions": {
+      "description": "Default-deny. The main agent may call only the tool references listed here, resolved against the tools and mcp_servers catalog. May be empty: the main agent only coordinates. Each subagent has its own permissions.allow; there is no shared ceiling.",
+      "$ref": "#/$defs/Permissions"
+    },
+    "limits": {
+      "description": "Hard caps on every run. Applies to the main agent. Subagents may set lower limits.",
+      "$ref": "#/$defs/Limits"
+    },
+    "response_format": {
+      "description": "Optional. Shape of the main agent's final result. When set, the final output must validate against it.",
+      "$ref": "#/$defs/ResponseFormat"
+    },
+    "subagents": {
+      "description": "Subagents. Each has its own prompt, skills, permissions, and limits. Tools and MCP servers come from the shared catalog, selected only by the subagent's own permissions.allow. Nothing is inherited from the main agent. Only limits are bounded by the main agent's.",
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/Subagent" }
+    },
+    "transports": {
+      "description": "Adapters the replica mounts: http (JSON response), sse (streamed events), ws (WebSocket).",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "default": ["http", "sse"],
+      "items": { "type": "string", "enum": ["http", "sse", "ws"] }
+    }
+  },
+  "$defs": {
+    "Build": {
+      "description": "Output artifact. 'project' produces a Python project that depends on the runtime module. 'image' produces a container image pushed to an ECR repository, ready to deploy to AgentCore.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["project", "image"] },
+        "project": { "$ref": "#/$defs/ProjectBuild" },
+        "image": { "$ref": "#/$defs/ImageBuild" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "project" } }, "required": ["mode"] },
+          "then": { "required": ["project"], "properties": { "image": false } }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "image" } }, "required": ["mode"] },
+          "then": { "required": ["image"], "properties": { "project": false } }
+        }
+      ]
+    },
+    "ProjectBuild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package_name", "runtime_requirement"],
+      "properties": {
+        "package_name": {
+          "description": "Python package name of the generated project.",
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+        },
+        "runtime_requirement": {
+          "description": "Pinned runtime module dependency, e.g. division-runtime==1.4.2. The generated project depends on this exact version.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+==[0-9][A-Za-z0-9.!+_-]*$"
+        }
+      }
+    },
+    "ImageBuild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": {
+          "description": "ECR repository URI the image is pushed to. The image tag is the agent version.",
+          "type": "string",
+          "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z0-9-]+\\.amazonaws\\.com/[a-z0-9._/-]+$"
+        },
+        "platform": {
+          "description": "Target CPU architecture. AgentCore Runtime defaults to ARM64.",
+          "type": "string",
+          "enum": ["linux/arm64", "linux/amd64"],
+          "default": "linux/arm64"
+        }
+      }
+    },
+    "BedrockModel": {
+      "description": "AWS Bedrock chat model. Auth uses the AWS credential chain (IAM role on AgentCore). No keys appear in the spec.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_id", "region"],
+      "properties": {
+        "model_id": {
+          "description": "Model ID or inference profile ID, e.g. us.anthropic.claude-sonnet-4-6.",
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "description": "AWS region, e.g. eu-west-2.",
+          "type": "string",
+          "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]$"
+        },
+        "credentials_profile": {
+          "description": "Optional AWS profile name for local development only. Omit in deployed agents.",
+          "type": "string"
+        },
+        "guardrail": {
+          "description": "Amazon Bedrock Guardrail applied to every call. Recommended for banking workloads.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version"],
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^([a-z0-9]+|arn:aws(-[^:]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:guardrail/[a-z0-9]+)$"
+            },
+            "version": { "type": "string", "pattern": "^([1-9][0-9]{0,7}|DRAFT)$" },
+            "trace": { "type": "string", "enum": ["enabled", "disabled", "enabled_full"] },
+            "stream_processing_mode": {
+              "description": "Streaming only. sync: assessment completes before chunks return. async: chunks stream while assessment continues.",
+              "type": "string",
+              "enum": ["sync", "async"]
+            }
+          }
+        },
+        "options": { "$ref": "#/$defs/Options" }
+      }
+    },
+    "Options": {
+      "description": "Generation settings passed to the model. Must not contain model or api_key.",
+      "type": "object",
+      "default": {},
+      "additionalProperties": true,
+      "not": { "anyOf": [{ "required": ["model"] }, { "required": ["api_key"] }] },
+      "properties": {
+        "temperature": { "type": "number", "minimum": 0 },
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "timeout": { "type": "number", "exclusiveMinimum": 0 },
+        "max_retries": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Tool": {
+      "description": "A local Python tool: one function. Its name is what permissions.allow refers to, as tool:<name>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "entrypoint"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "entrypoint": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$" },
+        "description": { "type": "string" }
+      }
+    },
+    "McpServer": {
+      "description": "A remote MCP server, such as an AgentCore Gateway or an MCP server on AgentCore Runtime. Authentication is optional: omit auth for a server that needs none. The tools list names the tools that may be referenced as mcp:<server>.<tool>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "endpoint_env", "tools"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$" },
+        "transport": {
+          "type": "string",
+          "enum": ["http", "sse"],
+          "default": "http",
+          "description": "http = MCP streamable HTTP (AgentCore Gateway and Runtime). sse for other servers."
+        },
+        "endpoint_env": {
+          "description": "Name of the environment variable holding the server URL. Never the URL itself.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "auth": {
+          "description": "Optional. Omit for a server that needs no authentication. When present, exactly one authentication method.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "oneOf": [{ "required": ["iam"] }, { "required": ["oauth_client_credentials"] }],
+          "properties": {
+            "iam": {
+              "description": "AWS SigV4 signed with the runtime's IAM role. For AgentCore Gateway with AWS_IAM and Runtime-hosted MCP servers with IAM auth.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "service": { "type": "string", "default": "bedrock-agentcore" },
+                "region": {
+                  "type": "string",
+                  "description": "Signing region. Defaults to the runtime's region."
+                }
+              }
+            },
+            "oauth_client_credentials": {
+              "description": "OAuth 2.0 client-credentials flow for servers behind a JWT authorizer. Tokens are fetched and refreshed at runtime.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["token_url_env", "client_id_env", "client_secret_env"],
+              "properties": {
+                "token_url_env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+                "client_id_env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+                "client_secret_env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+                "scope": { "description": "Space-separated scopes to request.", "type": "string" }
+              }
+            }
+          }
+        },
+        "tools": {
+          "description": "MCP tool names that permissions.allow may reference for this server.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+        }
+      }
+    },
+    "ToolRef": {
+      "description": "Reference to one tool. Local tools: tool:<name>. MCP tools: mcp:<server>.<tool>.",
+      "type": "string",
+      "pattern": "^(tool:[A-Za-z_][A-Za-z0-9_]*|mcp:[A-Za-z_][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*)$"
+    },
+    "Permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allow"],
+      "properties": {
+        "allow": {
+          "type": "array",
+          "uniqueItems": true,
+          "default": [],
+          "items": { "$ref": "#/$defs/ToolRef" }
+        }
+      }
+    },
+    "Limits": {
+      "description": "Hard caps on a single run. Enforced by ModelCallLimitMiddleware, ToolCallLimitMiddleware, and a wall-clock timer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_calls", "tool_calls", "max_seconds"],
+      "properties": {
+        "model_calls": {
+          "description": "Maximum LLM calls per run. Maps to ModelCallLimitMiddleware(run_limit, exit_behavior).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["run_limit", "exit_behavior"],
+          "properties": {
+            "run_limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+            "exit_behavior": {
+              "description": "end: stop gracefully and return what was produced. error: fail the run.",
+              "type": "string",
+              "enum": ["end", "error"]
+            }
+          }
+        },
+        "tool_calls": {
+          "description": "Maximum tool calls per run. Maps to ToolCallLimitMiddleware(run_limit).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["run_limit"],
+          "properties": { "run_limit": { "type": "integer", "minimum": 1, "maximum": 500 } }
+        },
+        "max_seconds": {
+          "description": "Wall-clock limit per run.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "Subagent": {
+      "description": "A subagent. It has its own skills and permissions; its tools and MCP tools are exactly those its permissions.allow selects from the shared catalog. Nothing is inherited from the main agent. Its limits must not exceed the main agent's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "system_prompt", "permissions", "limits"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
+        "description": {
+          "description": "Routing hint the main agent reads to decide when to delegate. Required.",
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "description": "isolated (default): the subagent gets only its own prompt and the task it is handed, and returns only its response_format. fork: the subagent also sees the main agent's conversation history.",
+          "type": "string",
+          "enum": ["isolated", "fork"],
+          "default": "isolated"
+        },
+        "system_prompt": {
+          "description": "Path to this subagent's instructions file, relative to the agent directory.",
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "description": "Optional model override. Omit to use the main agent's model.",
+          "$ref": "#/$defs/BedrockModel"
+        },
+        "skills": {
+          "type": "array",
+          "uniqueItems": true,
+          "default": [],
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "permissions": {
+          "description": "Default-deny. References resolve against the shared tools and mcp_servers catalog. This is the only way the subagent gets a tool.",
+          "$ref": "#/$defs/Permissions"
+        },
+        "limits": {
+          "description": "Must not exceed the main agent's limits on any field.",
+          "$ref": "#/$defs/Limits"
+        },
+        "response_format": {
+          "$ref": "#/$defs/ResponseFormat"
+        }
+      }
+    },
+    "ResponseFormat": {
+      "description": "The shape of a result. For a subagent, its final output must validate against this JSON Schema and the main agent receives the parsed object, not free text. For the main agent, it shapes the final result.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema"],
+      "properties": {
+        "schema": {
+          "description": "A JSON Schema (draft 2020-12) object describing the returned result. Must be of type object at the top level.",
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "object" }
+          }
+        }
+      }
+    }
+  }
+}
