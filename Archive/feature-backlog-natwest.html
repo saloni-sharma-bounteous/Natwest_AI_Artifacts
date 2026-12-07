@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Deep Agent Template: Feature Backlog</title>
+  <style>
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      background-color: #1a1a1a;
+      border: none;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <style>
+  body{font:15px/1.55 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;max-width:1000px;margin:0 auto;padding:36px 28px 70px;color:#1c1c1a;background:#fafaf8}
+  h1{font-size:28px;margin:0 0 6px}
+  h2{font-size:20px;margin:36px 0 10px;padding-bottom:6px;border-bottom:2px solid #3b5bdb;color:#3b5bdb}
+  p{margin:6px 0;color:#5f5f5a}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e4e3de;margin:12px 0;font-size:14px}
+  th,td{padding:9px 12px;border-bottom:1px solid #e4e3de;text-align:left;vertical-align:top}
+  th{background:#ecebe6;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#5f5f5a}
+  td:first-child{font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  code{background:#f1f0ec;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  @media (prefers-color-scheme:dark){body{background:#161615;color:#ecebe6}p{color:#9a9993}h2{color:#8aa2ff;border-color:#8aa2ff}table{background:#1f1f1d;border-color:#34332f}th,td{border-color:#34332f}th{background:#2a2a27;color:#9a9993}code{background:#2a2a27}}
+  @media (max-width:700px){td:first-child{white-space:normal}}
+  @media print{body{background:#fff;padding:0}h2{break-after:avoid}tr{break-inside:avoid}}
+  </style>
+</head>
+<body>
+
+<h1 id="deep-agent-template-feature-backlog">Deep Agent Template: Feature Backlog</h1>
+<p>Features deferred beyond V1.</p>
+<h2 id="v2-good-to-have">V2: Good to have</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Feature</th>
+<th>Why not V1</th>
+<th>Why worth adding</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>WebSocket streaming</td>
+<td>HTTP streaming already shows live progress.</td>
+<td>Needed only if a client wants two-way messaging.</td>
+</tr>
+<tr class="even">
+<td>Submit now, check later</td>
+<td>AgentCore has no built-in way to do this, so it must be built.</td>
+<td>Helps long jobs and users who often disconnect.</td>
+</tr>
+<tr class="odd">
+<td>Completion notices and scheduled runs</td>
+<td>Must be built on other AWS services.</td>
+<td>No need to keep checking; enables recurring jobs.</td>
+</tr>
+<tr class="even">
+<td>Retry-safe tools</td>
+<td>Needed only when clients retry failed requests.</td>
+<td>Repeating a request will not repeat an action such as sending an
+email twice.</td>
+</tr>
+<tr class="odd">
+<td>Memory across conversations</td>
+<td>Agents work without it.</td>
+<td>The agent can remember a user over time.</td>
+</tr>
+<tr class="even">
+<td>Versioned capability packs</td>
+<td>Plain skills and tools are enough to start.</td>
+<td>Teams can share a bundle of skills and tools. Each pack has a
+version number (such as 1.2.0), and the spec names the exact version, so
+upgrades are deliberate and re-tested. A private package store, such as
+AWS CodeArtifact, acts as the shared catalogue.</td>
+</tr>
+<tr class="odd">
+<td>Approval rules based on details</td>
+<td>Approving per tool is enough to start.</td>
+<td>Fewer unnecessary approvals, such as only for large amounts.</td>
+</tr>
+<tr class="even">
+<td>Backup model and cost limits</td>
+<td>Run limits already stop runaway runs.</td>
+<td>Keeps working if one model provider is down; finer cost
+control.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="later-advanced">Later: Advanced</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Feature</th>
+<th>Why later</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Async/remote sub-agents</td>
+<td>Framework feature is in preview and needs an Agent Protocol server,
+which AgentCore does not appear to provide.</td>
+</tr>
+<tr class="even">
+<td>Sandboxed code execution</td>
+<td>Adds a large security surface; needs its own design.</td>
+</tr>
+<tr class="odd">
+<td>Expose agents as MCP or A2A servers</td>
+<td>The Runtime can host these, but it is only needed for agent-to-agent
+ecosystems.</td>
+</tr>
+<tr class="even">
+<td>Agent-authored skills and self-improvement</td>
+<td>Conflicts with the locked-spec guarantee; needs a safe review
+flow.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="additional-agentcore-capabilities">Additional AgentCore
+capabilities</h2>
+<p>Not part of this template, but available on AgentCore if we want them later:</p>
+<ul>
+<li><strong>Gateway:</strong> one central place to manage tools and
+external connections, with sign-in and usage limits.</li>
+<li><strong>Policy:</strong> an extra rule check on every tool call,
+outside the agent's own code.</li>
+<li><strong>Evaluations:</strong> automatic scoring of real
+conversations to track quality over time.</li>
+</ul>
+</body>
+</html>
