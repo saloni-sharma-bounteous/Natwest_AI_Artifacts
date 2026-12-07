@@ -1,0 +1,52 @@
+{
+  "name": "coordinator",
+  "version": "0.3.1",
+  "build": {
+    "mode": "project",
+    "project": { "package_name": "coordinator", "runtime_requirement": "division-runtime==1.4.2" }
+  },
+  "model": { "model_id": "us.anthropic.claude-sonnet-4-6", "region": "eu-west-2" },
+  "system_prompt": "prompts/main.md",
+  "tools": [{ "name": "calc", "entrypoint": "tools.math.calc" }],
+  "mcp_servers": [{ "name": "gateway", "endpoint_env": "GATEWAY_URL", "tools": ["search_kb"] }],
+  "permissions": { "allow": [] },
+  "limits": {
+    "model_calls": { "run_limit": 40, "exit_behavior": "end" },
+    "tool_calls": { "run_limit": 80 },
+    "max_seconds": 600
+  },
+  "subagents": [
+    {
+      "name": "researcher",
+      "description": "Searches the knowledge base and returns findings.",
+      "mode": "isolated",
+      "system_prompt": "prompts/researcher.md",
+      "model": { "model_id": "us.anthropic.claude-haiku-4-5", "region": "eu-west-2" },
+      "skills": ["skills/research"],
+      "permissions": { "allow": ["mcp:gateway.search_kb"] },
+      "limits": {
+        "model_calls": { "run_limit": 10, "exit_behavior": "end" },
+        "tool_calls": { "run_limit": 20 },
+        "max_seconds": 120
+      },
+      "response_format": {
+        "schema": {
+          "type": "object",
+          "properties": { "findings": { "type": "array", "items": { "type": "string" } } }
+        }
+      }
+    },
+    {
+      "name": "analyst",
+      "description": "Does calculations with full conversation context.",
+      "mode": "fork",
+      "system_prompt": "prompts/analyst.md",
+      "permissions": { "allow": ["tool:calc"] },
+      "limits": {
+        "model_calls": { "run_limit": 5, "exit_behavior": "error" },
+        "tool_calls": { "run_limit": 10 },
+        "max_seconds": 60
+      }
+    }
+  ]
+}

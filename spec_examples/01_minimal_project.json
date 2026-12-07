@@ -1,0 +1,16 @@
+{
+  "name": "hello-agent",
+  "version": "1.0.0",
+  "build": {
+    "mode": "project",
+    "project": { "package_name": "hello_agent", "runtime_requirement": "division-runtime==1.4.2" }
+  },
+  "model": { "model_id": "us.anthropic.claude-sonnet-4-6", "region": "eu-west-2" },
+  "system_prompt": "prompts/main.md",
+  "permissions": { "allow": [] },
+  "limits": {
+    "model_calls": { "run_limit": 10, "exit_behavior": "end" },
+    "tool_calls": { "run_limit": 10 },
+    "max_seconds": 60
+  }
+}

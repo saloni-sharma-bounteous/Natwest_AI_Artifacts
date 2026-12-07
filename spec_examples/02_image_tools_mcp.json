@@ -1,0 +1,64 @@
+{
+  "name": "support-agent",
+  "version": "1.2.0",
+  "description": "Image build with local tool, IAM and OAuth MCP servers, guardrail and response format.",
+  "build": {
+    "mode": "image",
+    "image": {
+      "repository": "123456789012.dkr.ecr.eu-west-2.amazonaws.com/support-agent",
+      "platform": "linux/arm64"
+    }
+  },
+  "model": {
+    "model_id": "us.anthropic.claude-sonnet-4-6",
+    "region": "eu-west-2",
+    "credentials_profile": "dev",
+    "guardrail": { "id": "abc123xyz", "version": "1", "trace": "enabled", "stream_processing_mode": "sync" },
+    "options": { "temperature": 0.2, "max_tokens": 2048, "timeout": 30, "max_retries": 2 }
+  },
+  "system_prompt": "prompts/main.md",
+  "skills": ["skills"],
+  "tools": [
+    { "name": "lookup_account", "entrypoint": "tools.accounts.lookup_account", "description": "Fetch an account summary." }
+  ],
+  "mcp_servers": [
+    {
+      "name": "gateway",
+      "transport": "http",
+      "endpoint_env": "GATEWAY_URL",
+      "auth": { "iam": { "service": "bedrock-agentcore", "region": "eu-west-2" } },
+      "tools": ["search_kb"]
+    },
+    {
+      "name": "crm",
+      "transport": "sse",
+      "endpoint_env": "CRM_URL",
+      "auth": {
+        "oauth_client_credentials": {
+          "token_url_env": "CRM_TOKEN_URL",
+          "client_id_env": "CRM_CLIENT_ID",
+          "client_secret_env": "CRM_CLIENT_SECRET",
+          "scope": "crm.read"
+        }
+      },
+      "tools": ["get_case", "list_cases"]
+    },
+    { "name": "public-docs", "endpoint_env": "DOCS_URL", "tools": ["fetch_doc"] }
+  ],
+  "permissions": {
+    "allow": ["tool:lookup_account", "mcp:gateway.search_kb", "mcp:crm.get_case"]
+  },
+  "limits": {
+    "model_calls": { "run_limit": 50, "exit_behavior": "error" },
+    "tool_calls": { "run_limit": 100 },
+    "max_seconds": 300
+  },
+  "response_format": {
+    "schema": {
+      "type": "object",
+      "properties": { "answer": { "type": "string" } },
+      "required": ["answer"]
+    }
+  },
+  "transports": ["http", "sse", "ws"]
+}
