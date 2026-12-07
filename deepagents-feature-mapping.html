@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deep Agent Template: Feature to deepagents mapping (spec v2)</title>
+<style>
+  body{font:15px/1.55 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;max-width:1100px;margin:0 auto;padding:36px 28px 70px;color:#1c1c1a;background:#fafaf8}
+  h1{font-size:28px;margin:0 0 6px}
+  h2{font-size:20px;margin:36px 0 10px;padding-bottom:6px;border-bottom:2px solid #3b5bdb;color:#3b5bdb}
+  h3{font-size:16px;margin:26px 0 6px}
+  p,li{color:#3d3d39}
+  p{margin:6px 0}
+  ul,ol{margin:6px 0 6px 0;padding-left:1.5em}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e4e3de;margin:12px 0;font-size:14px}
+  th,td{padding:9px 12px;border-bottom:1px solid #e4e3de;text-align:left;vertical-align:top}
+  th{background:#ecebe6;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#5f5f5a}
+  td:first-child{font-weight:600}
+  tr:last-child td{border-bottom:0}
+  code{background:#f1f0ec;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  pre{background:#f1f0ec;padding:12px 14px;border-radius:6px;overflow:auto;font-size:12.5px;line-height:1.45}
+  pre code{background:none;padding:0}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px;margin-right:4px;white-space:nowrap}
+  .native{background:#d3f9d8;color:#2b8a3e}
+  .config{background:#dbe4ff;color:#364fc7}
+  .custom{background:#fff3bf;color:#a76a00}
+  .outside{background:#e9ecef;color:#495057}
+  .note{border-left:3px solid #f59f00;background:#fff9db;padding:8px 12px;margin:10px 0;border-radius:0 6px 6px 0}
+  @media (prefers-color-scheme:dark){body{background:#161615;color:#ecebe6}p,li{color:#c4c3bd}h2{color:#8aa2ff;border-color:#8aa2ff}table{background:#1f1f1d;border-color:#34332f}th,td{border-color:#34332f}th{background:#2a2a27;color:#9a9993}code,pre{background:#2a2a27}.note{background:#2b2615}}
+  @media print{body{background:#fff;padding:0}h2{break-after:avoid}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<h1>Deep Agent Template: feature to deepagents mapping</h1>
+<p>How each feature is built from the
+<code>agent_definition</code> spec using <code>deepagents</code>, LangChain v1 agent middleware,
+LangGraph and Amazon Bedrock AgentCore.</p>
+<p><b>Assumed stack:</b> <code>deepagents</code> (with <code>SkillsMiddleware</code>), <code>langchain</code> v1
+(<code>create_agent</code> + <code>langchain.agents.middleware</code>), <code>langchain-aws</code>
+(<code>ChatBedrockConverse</code>), <code>langchain-mcp-adapters</code>, <code>langgraph-checkpoint-aws</code>,
+<code>bedrock-agentcore</code>. Class and argument names below should be checked against the exact
+versions pinned in <code>division-runtime</code>; the deepagents API has changed between minor releases.</p>
+
+<p>
+<span class="tag native">native</span> deepagents / LangChain component used as-is &nbsp;
+<span class="tag config">config</span> native component, configured from the spec &nbsp;
+<span class="tag custom">custom</span> we write it (usually a small middleware) &nbsp;
+<span class="tag outside">outside</span> not an agent concern; CLI, validator or platform
+</p>
+
+<h2>0. Phases</h2>
+<table>
+<thead><tr><th>Phase</th><th>Goal</th><th>Done when</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Core agent: one spec gives one safe, testable agent with local Python tools.</td><td>A valid spec builds a project, runs locally over <code>http</code>, uses only allowed tools, stops at every limit, and every model call goes through the guardrail. L1, L2 and fake-model L4 tests pass.</td></tr>
+<tr><td>2</td><td>Full capability: skills, MCP, subagents, structured output, tracing.</td><td>The <code>03_subagents.json</code> example (isolated subagent) runs end to end with a stub MCP server; each run is traced with spec version and run id.</td></tr>
+<tr><td>3</td><td>Production on AgentCore: image build and deploy, streaming, fork subagents.</td><td>Image deployed to AgentCore Runtime; <code>sse</code> and <code>ws</code> stream subagent progress; nightly real-model smoke (L5) passes.</td></tr>
+</tbody>
+</table>
+
+<h2>1. Summary</h2>
+<table>
+<thead><tr><th>Phase</th><th>V1 feature</th><th>Spec v2 fields</th><th>deepagents / LangChain / LangGraph component</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Agent description</td>
+<td>whole file; <code>$schema</code></td>
+<td><span class="tag outside">outside</span> JSON Schema + semantic validator. Output is a resolved spec object that the runtime builder turns into <code>create_deep_agent(...)</code> arguments.</td></tr>
+<tr><td>1</td><td>Model</td>
+<td><code>model</code>, <code>model.guardrail</code>, <code>model.options</code>, <code>subagents[].model</code></td>
+<td><span class="tag config">config</span> <code>ChatBedrockConverse</code> passed as <code>model=</code>; <code>guardrail_config</code> for the guardrail. <span class="tag native">native</span> <code>ModelRetryMiddleware</code> for <code>max_retries</code> (optional).</td></tr>
+<tr><td>1</td><td>Tools (Python)</td>
+<td><code>tools[]</code></td>
+<td><span class="tag config">config</span> Entrypoints imported and wrapped as LangChain <code>BaseTool</code>s; passed as <code>tools=</code>.</td></tr>
+<tr><td>1</td><td>Tool permissions</td>
+<td><code>permissions.allow</code>, <code>subagents[].permissions.allow</code></td>
+<td><span class="tag config">config</span> Only allowed tools are bound. <span class="tag custom">custom</span> <code>ToolAllowlistMiddleware</code> (<code>wrap_tool_call</code>) as a second check.</td></tr>
+<tr><td>1</td><td>Run limits</td>
+<td><code>limits.model_calls</code>, <code>limits.tool_calls</code>, <code>limits.max_seconds</code></td>
+<td><span class="tag native">native</span> <code>ModelCallLimitMiddleware</code>, <code>ToolCallLimitMiddleware</code>. <span class="tag custom">custom</span> <code>RunDeadlineMiddleware</code> + <code>asyncio.timeout</code> for wall clock.</td></tr>
+<tr><td>1 (project, local run)<br>3 (image, AgentCore)</td><td>Build and deploy</td>
+<td><code>build</code></td>
+<td><span class="tag outside">outside</span> CLI. Generates a project that calls the runtime builder, or an image for AgentCore Runtime.</td></tr>
+<tr><td>1 onwards</td><td>Testing</td>
+<td>n/a</td>
+<td><span class="tag native">native</span> <code>GenericFakeChatModel</code> / scripted chat model, <code>InMemorySaver</code>, <code>StateBackend</code>; the agent graph is driven directly in tests.</td></tr>
+<tr><td>1</td><td>Agent harness (implicit)</td>
+<td>none</td>
+<td><span class="tag native">native</span> <code>TodoListMiddleware</code>, <code>FilesystemMiddleware</code>, <code>SummarizationMiddleware</code>, <code>PatchToolCallsMiddleware</code>. Always on; see permissions notes.</td></tr>
+<tr><td>2</td><td>Skills</td>
+<td><code>skills</code>, <code>subagents[].skills</code></td>
+<td><span class="tag config">config</span> <code>SkillsMiddleware</code> (via <code>skills=</code>) reading from a <code>CompositeBackend</code> route that points at the packaged skill folders.</td></tr>
+<tr><td>2</td><td>Tools (MCP)</td>
+<td><code>mcp_servers[]</code></td>
+<td><span class="tag config">config</span> <code>MultiServerMCPClient</code> (<code>streamable_http</code> / <code>sse</code>). <span class="tag custom">custom</span> <code>httpx.Auth</code> classes for SigV4 and OAuth client credentials.</td></tr>
+<tr><td>2 (isolated)<br>3 (fork)</td><td>Sub-agents</td>
+<td><code>subagents[]</code> (<code>mode</code>, <code>model</code>, <code>skills</code>, <code>permissions</code>, <code>limits</code>, <code>response_format</code>)</td>
+<td><span class="tag native">native</span> <code>SubAgentMiddleware</code> (<code>task</code> tool) with <code>SubAgent</code> dicts. <span class="tag custom">custom</span> <code>CompiledSubAgent</code> wrapper for <code>response_format</code> and for <code>mode: fork</code>.</td></tr>
+<tr><td>2</td><td>Structured output</td>
+<td><code>response_format</code></td>
+<td><span class="tag native">native</span> <code>response_format=ToolStrategy(schema)</code> on the agent.</td></tr>
+<tr><td>2</td><td>Tracing</td>
+<td><code>name</code>, <code>version</code>, <code>model.guardrail.trace</code></td>
+<td><span class="tag config">config</span> <code>RunnableConfig</code> <code>run_id</code> / <code>metadata</code> / <code>tags</code>; LangSmith and/or OpenTelemetry to AgentCore Observability.</td></tr>
+<tr><td>3 (<code>http</code> in 1)</td><td>Live updates</td>
+<td><code>transports</code></td>
+<td><span class="tag native">native</span> LangGraph <code>astream(stream_mode=[...], subgraphs=True)</code>. <span class="tag config">config</span> <code>BedrockAgentCoreApp</code> entrypoint for <code>http</code> / <code>sse</code> / <code>ws</code>.</td></tr>
+</tbody>
+</table>
+
+<h2>2. How the agent is assembled</h2>
+<p>The runtime module exposes one function, <code>build_agent(spec) -&gt; CompiledStateGraph</code>.
+It reads a validated spec and does the following:</p>
+<ol>
+<li>Builds the model (<code>ChatBedrockConverse</code>) for the main agent and for each subagent that overrides <code>model</code>.</li>
+<li>Resolves the catalog: imports each <code>tools[].entrypoint</code>, connects each <code>mcp_servers[]</code> entry and loads its tools. Result: one dict <code>{"tool:calc": BaseTool, "mcp:gateway.search_kb": BaseTool, ...}</code>.</li>
+<li>For each agent (main and every subagent), selects tools from that dict using only its own <code>permissions.allow</code>.</li>
+<li>Builds a per-agent middleware list (section 4) from <code>limits</code>, <code>skills</code> and permissions.</li>
+<li>Builds subagents (<code>SubAgent</code> or <code>CompiledSubAgent</code>), then the main agent with <code>SubAgentMiddleware</code>.</li>
+<li>Compiles with a checkpointer and the backend.</li>
+</ol>
+
+<div class="note"><b>Recommendation:</b> assemble with <code>langchain.agents.create_agent</code> and an explicit
+deepagents middleware list, rather than calling <code>create_deep_agent</code> with defaults.
+<code>create_deep_agent</code> adds a built-in <code>general-purpose</code> subagent that inherits the main agent's tools,
+and adds the same default middleware to every subagent. Both conflict with the v2 rule
+"nothing is inherited from the main agent" and are hard to audit. An explicit list is a few more lines,
+and it makes the golden build (test strategy L3) show the exact stack.</div>
+
+<h2>3. Feature details</h2>
+
+<h3>3.1 Agent description (spec validation)</h3>
+<p><span class="tag outside">outside</span> deepagents does not validate config. Validation runs before <code>build_agent</code> is called:</p>
+<ul>
+<li><b>L1:</b> <code>jsonschema</code> (Draft 2020-12) against <code>agent_definition_v2.json</code>.</li>
+<li><b>L2:</b> a Python validator for the rules JSON Schema cannot express: every <code>permissions.allow</code> ref resolves in the catalog and the MCP tool is listed on its server; each subagent's <code>limits</code> ≤ the main agent's on every field; prompt files, skill folders (each with <code>SKILL.md</code>) and tool entrypoints exist; <code>*_env</code> variables are set; guardrail rules G1 to G7.</li>
+<li>The validated spec is hashed. The hash goes into tracing metadata (3.10) and the golden build.</li>
+</ul>
+
+<h3>3.2 Model</h3>
+<p><span class="tag config">config</span> One <code>ChatBedrockConverse</code> per distinct <code>model</code> block:</p>
+<pre><code>ChatBedrockConverse(
+    model=spec.model.model_id,
+    region_name=spec.model.region,
+    credentials_profile_name=spec.model.credentials_profile,   # local only
+    guardrail_config={
+        "guardrailIdentifier": g.id,
+        "guardrailVersion": g.version,
+        "trace": g.trace,                                     # enabled | disabled | enabled_full
+        "streamProcessingMode": g.stream_processing_mode,     # sync | async (ConverseStream only)
+    },
+    temperature=opts.temperature,
+    max_tokens=opts.max_tokens,
+    config=botocore.config.Config(read_timeout=opts.timeout,
+                                  retries={"max_attempts": opts.max_retries}),
+    **other_options,
+)</code></pre>
+<ul>
+<li><b>Credentials:</b> none in the spec. On AgentCore the boto3 default chain picks up the runtime's IAM role.</li>
+<li><b>Guardrail on every model call:</b> guardrails are attached to the model object, so every agent and subagent needs its own configured instance. A subagent that overrides <code>model</code> gets a new <code>ChatBedrockConverse</code> with its own guardrail (G1). A subagent with no override reuses the main agent's instance.</li>
+<li><b>Summarization model:</b> <code>SummarizationMiddleware</code> calls a model directly. It must be given the same guarded model, or a guarded summary model, not a default.</li>
+<li><b><code>max_retries</code>:</b> either map to the botocore retry config (transport-level, shown above) or to <code>ModelRetryMiddleware(max_retries=...)</code> (agent-level, visible in traces). Pick one; using both multiplies retries.</li>
+<li><b>Options pass-through:</b> <code>Options</code> allows extra keys. Unknown keys should go into <code>additional_model_request_fields</code>, not straight into the constructor, so a typo fails in L2 and not at runtime.</li>
+</ul>
+
+<h3>3.3 Skills</h3>
+<p><span class="tag config">config</span> deepagents skills use progressive disclosure: <code>SkillsMiddleware</code> lists each skill's
+name and description (from <code>SKILL.md</code> front matter) in the system prompt, and the agent reads the full
+<code>SKILL.md</code> and its files with <code>read_file</code> only when it needs them.</p>
+<ul>
+<li><b>Where skills live:</b> skills are packaged into the build. The backend is a <code>CompositeBackend</code>: default route is <code>StateBackend</code> (per-thread scratch files), and a route such as <code>/skills/</code> points at a <code>FilesystemBackend(root_dir=&lt;agent dir&gt;, virtual_mode=True)</code>.</li>
+<li><b>Mapping:</b> <code>spec.skills</code> → <code>SkillsMiddleware(backend, sources=["/skills/&lt;dir&gt;/", ...])</code> on the main agent only.</li>
+<li><b>Per-subagent skills:</b> each subagent gets its own <code>SkillsMiddleware</code> with only <code>subagents[].skills</code> as sources. Nothing from the main agent's list is added. This is what the "Skills: subagent sees only its own skill set" test checks.</li>
+<li><b>Read-only:</b> <code>FilesystemBackend</code> allows writes. Block <code>write_file</code> / <code>edit_file</code> on <code>/skills/</code> with a read-only backend wrapper or in <code>ToolAllowlistMiddleware</code>, so a run cannot edit its own instructions.</li>
+<li><b>Visibility caveat:</b> skill sources control what is <i>listed</i>. Any agent with <code>read_file</code> on the same backend can still open another agent's skill folder if it guesses the path. If strict skill isolation matters, give each subagent a backend route that only exposes its own folders.</li>
+</ul>
+
+<h3>3.4 Tools: local Python and MCP</h3>
+<p><b>Local tools</b> <span class="tag config">config</span></p>
+<ul>
+<li><code>entrypoint</code> is imported with <code>importlib</code>. A plain function is wrapped with <code>langchain_core.tools.tool</code> (or <code>StructuredTool.from_function</code>) using <code>name</code> and <code>description</code> from the spec. If the entrypoint already returns a <code>BaseTool</code>, it is used as-is.</li>
+<li>Tools that need the run context (thread id, user id) take a <code>ToolRuntime</code> argument; it is injected and hidden from the model.</li>
+</ul>
+<p><b>MCP tools</b> <span class="tag config">config</span> <span class="tag custom">custom</span></p>
+<ul>
+<li>One <code>MultiServerMCPClient</code> connection per <code>mcp_servers[]</code> entry: <code>{"transport": "streamable_http" | "sse", "url": os.environ[endpoint_env], "auth": &lt;httpx.Auth&gt;}</code>.</li>
+<li><b>No auth:</b> no <code>auth</code> key.</li>
+<li><b>IAM:</b> custom <code>SigV4HttpxAuth(httpx.Auth)</code> that signs each request with <code>botocore.auth.SigV4Auth</code>, service <code>bedrock-agentcore</code> (or the spec value), region from spec or runtime.</li>
+<li><b>OAuth client credentials:</b> custom <code>OAuthClientCredentialsAuth(httpx.Auth)</code> that fetches a token from <code>token_url_env</code>, caches it until expiry, refreshes on 401. AgentCore Identity can supply the token instead if used.</li>
+<li>After <code>get_tools()</code>, only tools named in <code>mcp_servers[].tools</code> are kept, and they are re-keyed as <code>mcp:&lt;server&gt;.&lt;tool&gt;</code>. MCP tool names can clash across servers, so the tool name shown to the model should be prefixed (for example <code>gateway__search_kb</code>).</li>
+<li>AgentCore Gateway tool names already have a target prefix (<code>target___tool</code>). The spec's tool name must match what the gateway actually returns; check this in L2/CI.</li>
+</ul>
+
+<h3>3.5 Tool permissions (default deny)</h3>
+<p><span class="tag config">config</span> <span class="tag custom">custom</span></p>
+<ul>
+<li><b>Main control:</b> a tool not in <code>permissions.allow</code> is never passed to <code>create_agent(tools=...)</code>, so the model never sees its schema and the tool node cannot run it.</li>
+<li><b>Second check:</b> <code>ToolAllowlistMiddleware.wrap_tool_call</code> rejects any call whose tool name is not in that agent's resolved allow set plus the harness tools (below), and returns an error <code>ToolMessage</code>. This catches hallucinated names and bugs in the builder, and gives one place to log denials.</li>
+<li><b>Harness tools:</b> deepagents adds its own tools that are not in the <code>tool:</code> / <code>mcp:</code> namespace: <code>write_todos</code>, <code>ls</code>, <code>read_file</code>, <code>write_file</code>, <code>edit_file</code>, <code>glob</code>, <code>grep</code>, <code>task</code>, and <code>execute</code> when the backend is a sandbox. Rule: these are always available, act only on the run's virtual filesystem (<code>StateBackend</code>), and <code>execute</code> is never enabled (no sandbox backend). This is stated explicitly because <code>permissions.allow: []</code> ("only coordinates") does not mean "no tools".</li>
+<li><b>Subagents:</b> each subagent's tools come only from its own <code>permissions.allow</code>. With <code>SubAgent</code> dicts, always set <code>tools</code> explicitly: if it is left out, deepagents gives the subagent the main agent's tools.</li>
+<li><b>General-purpose subagent:</b> turn it off (<code>SubAgentMiddleware(general_purpose_agent=False)</code>), or define one in the spec with its own allow list. Otherwise it inherits the main agent's tools, which v2 forbids.</li>
+</ul>
+
+<h3>3.6 Run limits</h3>
+<table>
+<thead><tr><th>Spec field</th><th>Component</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>limits.model_calls</code></td>
+<td><span class="tag native">native</span> <code>ModelCallLimitMiddleware(run_limit=N, exit_behavior="end"|"error")</code></td>
+<td>Counts calls of this agent's model node in one invocation. <code>end</code> adds a final AI message and stops; <code>error</code> raises. Do not set <code>thread_limit</code>; it carries across turns of a conversation.</td></tr>
+<tr><td><code>limits.tool_calls</code></td>
+<td><span class="tag native">native</span> <code>ToolCallLimitMiddleware(run_limit=N)</code> (no <code>tool_name</code> = all tools)</td>
+<td>The spec has no <code>exit_behavior</code> here. The builder always sets <code>exit_behavior="end"</code>, so a library default change does not change behaviour. <code>task</code> calls and harness tools count too.</td></tr>
+<tr><td><code>limits.max_seconds</code></td>
+<td><span class="tag custom">custom</span> <code>RunDeadlineMiddleware</code> + outer <code>asyncio.timeout</code></td>
+<td>No built-in middleware. <code>before_agent</code> stores a deadline in state; <code>before_model</code> and <code>wrap_tool_call</code> stop the run (jump to end) once it has passed. The entrypoint also wraps <code>astream</code> in <code>asyncio.timeout(max_seconds + grace)</code> as a hard stop, because one slow tool or model call can overrun the middleware check.</td></tr>
+</tbody>
+</table>
+<p><b>Subagent limits:</b> each subagent gets its own three middlewares with its own values. Limits are per agent, not shared:
+a subagent's model calls do <i>not</i> count against the main agent's <code>model_calls</code>. The worst-case total for a run is the main
+agent's budget plus, for each <code>task</code> call, the subagent's budget. If the business needs one overall cap, add a shared
+counter (in the runtime context, read by a custom middleware in every agent); the v2 spec does not ask for one today.</p>
+<p>The subagent <code>max_seconds</code> deadline is checked inside the subagent; the main agent's deadline still applies outside it,
+because the <code>task</code> tool call runs inside the main agent's tool step.</p>
+
+<h3>3.7 Sub-agents</h3>
+<p><span class="tag native">native</span> <code>SubAgentMiddleware</code> adds a <code>task(description, subagent_type)</code> tool. The list of subagents
+and their <code>description</code>s is added to the main agent's prompt, so <code>subagents[].description</code> is the routing hint.</p>
+<table>
+<thead><tr><th>Spec field</th><th>How it is built</th></tr></thead>
+<tbody>
+<tr><td><code>name</code>, <code>description</code></td><td><code>SubAgent["name"]</code>, <code>SubAgent["description"]</code>.</td></tr>
+<tr><td><code>system_prompt</code></td><td>File contents → <code>SubAgent["system_prompt"]</code>.</td></tr>
+<tr><td><code>model</code></td><td>Its own guarded <code>ChatBedrockConverse</code> (3.2), else the main agent's model instance.</td></tr>
+<tr><td><code>permissions.allow</code></td><td><code>SubAgent["tools"]</code> = resolved tools. Always set, even to <code>[]</code>.</td></tr>
+<tr><td><code>skills</code></td><td>Its own <code>SkillsMiddleware</code> in <code>SubAgent["middleware"]</code> (3.3).</td></tr>
+<tr><td><code>limits</code></td><td>Its own limit + deadline middlewares in <code>SubAgent["middleware"]</code> (3.6).</td></tr>
+<tr><td><code>mode: isolated</code></td><td><span class="tag native">native</span> Default deepagents behaviour: the subagent starts with one human message (the <code>task</code> description). It does not get the parent's messages or todos. Note: it <i>does</i> share the parent's virtual files, because files are passed through state.</td></tr>
+<tr><td><code>mode: fork</code></td><td><span class="tag custom">custom</span> Not supported by the built-in <code>task</code> tool. Build it as a <code>CompiledSubAgent</code> whose runnable reads the parent's <code>messages</code> (passed in by a custom <code>task</code> tool that uses <code>ToolRuntime.state</code>), removes the pending <code>task</code> tool call, and appends the task description. Simpler alternative: write our own <code>task</code> tool for both modes.</td></tr>
+<tr><td><code>response_format</code></td><td><span class="tag custom">custom</span> The built-in <code>task</code> tool returns the subagent's last message text. For a parsed object: build the subagent with <code>create_agent(..., response_format=ToolStrategy(schema))</code>, wrap it as a <code>CompiledSubAgent</code>, and have the wrapper replace the last message with <code>json.dumps(result["structured_response"])</code>. Validate against the schema in the wrapper and return an error message on failure.</td></tr>
+</tbody>
+</table>
+<p>Subagents do not get the default deepagents middleware unless the builder adds it. Proposed subagent stack: limits,
+deadline, allowlist, <code>TodoListMiddleware</code>, <code>FilesystemMiddleware</code>, its own <code>SkillsMiddleware</code>,
+<code>SummarizationMiddleware</code>, <code>PatchToolCallsMiddleware</code>. No <code>SubAgentMiddleware</code>: subagents cannot delegate further.</p>
+
+<h3>3.8 Structured output (main agent)</h3>
+<p><span class="tag native">native</span> <code>response_format</code> → <code>create_agent(response_format=ToolStrategy(schema))</code>.
+The result is in <code>state["structured_response"]</code>, and the entrypoint returns that as the final payload.
+Use <code>ToolStrategy</code>, not <code>ProviderStrategy</code>: it works with any Bedrock model that supports tool use
+and retries when the output fails validation. Validation retries count as model calls against <code>limits.model_calls</code>.</p>
+
+<h3>3.9 Live updates and transports</h3>
+<p><span class="tag native">native</span> <span class="tag config">config</span> The container runs a <code>BedrockAgentCoreApp</code> (port 8080,
+<code>/invocations</code>, <code>/ping</code>, and <code>/ws</code> for WebSocket).</p>
+<table>
+<thead><tr><th>Transport</th><th>Entrypoint behaviour</th></tr></thead>
+<tbody>
+<tr><td><code>http</code></td><td><code>await agent.ainvoke(...)</code>; return the final message or <code>structured_response</code> as JSON.</td></tr>
+<tr><td><code>sse</code></td><td>Async generator over <code>agent.astream(..., stream_mode=["updates", "messages", "custom"], subgraphs=True)</code>. AgentCore sends yielded items as <code>text/event-stream</code>. <code>subgraphs=True</code> includes subagent progress, tagged with the subagent's namespace.</td></tr>
+<tr><td><code>ws</code></td><td>WebSocket handler on <code>/ws</code> with the same stream loop. Only mounted when listed in <code>transports</code>.</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Tools can emit progress with <code>get_stream_writer()</code> (the <code>custom</code> stream mode).</li>
+<li>Guardrail rule G4 (<code>sync</code> for streaming) is what makes streamed chunks safe to send as they arrive.</li>
+</ul>
+
+<h3>3.10 Tracing</h3>
+<p><span class="tag config">config</span> Each invocation config carries:</p>
+<pre><code>config = {
+    "run_id": uuid4(),                         # returned to the client
+    "configurable": {"thread_id": session_id},
+    "metadata": {"agent_name": spec.name, "agent_version": spec.version,
+                 "spec_hash": SPEC_HASH, "runtime_version": RUNTIME_VERSION},
+    "tags": [f"agent:{spec.name}", f"v:{spec.version}"],
+}</code></pre>
+<ul>
+<li>LangGraph passes this config down to every node, tool, and subagent, so all spans share one root run.</li>
+<li>Export with AWS Distro for OpenTelemetry to AgentCore Observability (CloudWatch). LangSmith is optional, if data residency allows it.</li>
+<li><code>model.guardrail.trace</code> adds the guardrail assessment to the model response; record it on the model span (needed for the guardrail tests).</li>
+<li><span class="tag custom">custom</span> Optional small <code>AuditMiddleware</code> (<code>wrap_tool_call</code>) that writes one record per tool call: tool ref, allowed/denied, duration. This is also the "evidence outside the agent" the test strategy asks for.</li>
+<li>Like permissions, tracing has no spec fields today; the exporter is set by environment.</li>
+</ul>
+
+<h3>3.11 Build and deploy</h3>
+<p><span class="tag outside">outside</span> Not a deepagents feature. The CLI (<code>create</code> / <code>validate</code> / <code>test</code> / <code>run</code> / <code>deploy</code>):</p>
+<ul>
+<li><code>build.mode: project</code> → a Python package (<code>package_name</code>) that depends on <code>runtime_requirement</code> exactly, contains the spec, prompts, skills and tools, and has an entrypoint calling <code>build_agent(spec)</code>.</li>
+<li><code>build.mode: image</code> → the same project in a container (<code>platform</code>, default arm64) pushed to <code>repository:version</code>, then deployed as an AgentCore Runtime.</li>
+<li>The agent graph is built once per container start, not per request. MCP connections are opened at start-up or on first use and reused.</li>
+</ul>
+
+<h3>3.12 Testing</h3>
+<p><span class="tag native">native</span> The same <code>build_agent</code> is used in tests, with parts swapped out:</p>
+<ul>
+<li><b>Fake model:</b> <code>GenericFakeChatModel</code> (or a small scripted <code>BaseChatModel</code> that supports <code>bind_tools</code>) returns a fixed list of <code>AIMessage</code>s with tool calls. The builder accepts a model override for tests.</li>
+<li><b>Decision tests:</b> one model step on a fixed conversation; assert which tool or <code>task(subagent_type=...)</code> is called.</li>
+<li><b>Full-run tests:</b> <code>InMemorySaver</code> + <code>StateBackend</code>; mock tools and a stub MCP server record each call to a test-owned store; assert on that store, not on the agent's reply.</li>
+<li><b>Limits:</b> a scripted model that never stops calling tools proves each limit middleware (counts and <code>end</code>/<code>error</code>).</li>
+<li><b>Controls:</b> each test also runs with the middleware removed from the list (for example the allowlist) to show the test detects its absence.</li>
+</ul>
+
+<h2>4. Middleware stack</h2>
+<p>For <code>before_*</code> hooks, middleware runs in list order. For <code>wrap_*</code> hooks, the first in the list is the outermost.
+Limits and the deadline go first, so they see every call, including calls added by later middleware.</p>
+<table>
+<thead><tr><th>#</th><th>Main agent</th><th>Subagent</th><th>From spec</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>RunDeadlineMiddleware</code> <span class="tag custom">custom</span></td><td>same</td><td><code>limits.max_seconds</code></td></tr>
+<tr><td>2</td><td><code>ModelCallLimitMiddleware</code></td><td>same</td><td><code>limits.model_calls</code></td></tr>
+<tr><td>3</td><td><code>ToolCallLimitMiddleware</code></td><td>same</td><td><code>limits.tool_calls</code></td></tr>
+<tr><td>4</td><td><code>ToolAllowlistMiddleware</code> <span class="tag custom">custom</span> (+ audit)</td><td>same</td><td><code>permissions.allow</code></td></tr>
+<tr><td>5</td><td><code>TodoListMiddleware</code></td><td>same</td><td>none</td></tr>
+<tr><td>6</td><td><code>FilesystemMiddleware(backend)</code></td><td>same</td><td>none</td></tr>
+<tr><td>7</td><td><code>SkillsMiddleware</code></td><td>own sources</td><td><code>skills</code> / <code>subagents[].skills</code></td></tr>
+<tr><td>8</td><td><code>SubAgentMiddleware(general_purpose_agent=False)</code></td><td>not used</td><td><code>subagents</code></td></tr>
+<tr><td>9</td><td><code>SummarizationMiddleware</code> (guarded model)</td><td>same</td><td>none</td></tr>
+<tr><td>10</td><td><code>PatchToolCallsMiddleware</code></td><td>same</td><td>none</td></tr>
+</tbody>
+</table>
+<p>Not used: <code>AnthropicPromptCachingMiddleware</code>. It only works with <code>ChatAnthropic</code>; on <code>ChatBedrockConverse</code>
+it does nothing or warns. If prompt caching is wanted on Bedrock, add cache points through <code>langchain-aws</code> instead.</p>
+
+</body>
+</html>

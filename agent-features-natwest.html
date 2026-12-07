@@ -171,7 +171,8 @@
   table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e4e3de;margin:12px 0;font-size:14px}
   th,td{padding:9px 12px;border-bottom:1px solid #e4e3de;text-align:left;vertical-align:top}
   th{background:#ecebe6;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#5f5f5a}
-  td:first-child{font-weight:600;white-space:nowrap}
+  td:first-child{white-space:nowrap}
+  td:nth-child(2){font-weight:600}
   tr:last-child td{border-bottom:0}
   code{background:#f1f0ec;padding:1px 5px;border-radius:4px;font-size:12.5px}
   @media (prefers-color-scheme:dark){body{background:#161615;color:#ecebe6}p{color:#9a9993}h2{color:#8aa2ff;border-color:#8aa2ff}table{background:#1f1f1d;border-color:#34332f}th,td{border-color:#34332f}th{background:#2a2a27;color:#9a9993}code{background:#2a2a27}}
@@ -185,11 +186,15 @@
 <p>A template for building LangGraph Deep Agents from one spec file.
 Agents run on Amazon Bedrock AgentCore Runtime, where every conversation
 gets its own isolated environment.</p>
+<p><b>Phases.</b> 1: core agent with Python tools, permissions, limits,
+guardrailed model, local build and tests. 2: skills, MCP tools, sub-agents
+and tracing. 3: container deploy to AgentCore and live updates.</p>
 <h2 id="v1-required-for-a-complete-agent">V1: Required for a complete
 agent</h2>
 <table>
 <thead>
 <tr class="header">
+<th>Phase</th>
 <th>Area</th>
 <th>What it does</th>
 <th>Why it is needed</th>
@@ -197,12 +202,14 @@ agent</h2>
 </thead>
 <tbody>
 <tr class="odd">
+<td>1</td>
 <td>Agent Description</td>
 <td>One YAML file describes the agent. It is checked automatically
 before anything runs or deploys.</td>
 <td>A mistake in the file is caught early, not in production.</td>
 </tr>
 <tr class="even">
+<td>1</td>
 <td>Model</td>
 <td>The spec names which AI model the agent uses. Passwords and keys are
 kept out of the file.</td>
@@ -210,6 +217,7 @@ kept out of the file.</td>
 secret.</td>
 </tr>
 <tr class="odd">
+<td>1 (Python tools)<br>2 (skills, MCP)</td>
 <td>Skills and tools</td>
 <td>The agent can use skills (instruction folders), tools written in
 Python, and tools from outside systems (MCP).</td>
@@ -217,33 +225,15 @@ Python, and tools from outside systems (MCP).</td>
 actions.</td>
 </tr>
 <tr class="even">
+<td>1</td>
 <td>Tool permissions</td>
 <td>The spec lists exactly which tools each agent may use. Anything not
 listed is blocked. Each run has a time and step limit.</td>
 <td>An agent should never be able to do more than we decided, or run
 forever.</td>
 </tr>
-<tr class="even">
-<td>Sub-agents</td>
-<td>The main agent can hand work to helper agents. Each helper has its
-own model and tools, but never more tools than the main agent.</td>
-<td>Helpers keep tasks focused and cheaper, and cannot gain extra
-power.</td>
-</tr>
-<tr class="even">
-<td>Live updates</td>
-<td>The client sees the agent's progress and approval requests as they
-happen (HTTP streaming).</td>
-<td>Users need to see what the agent is doing and answer approvals.</td>
-</tr>
 <tr class="odd">
-<tr class="even">
-<td>Tracing</td>
-<td>Every run is recorded with the spec
-version and run ID.</td>
-<td>When something goes wrong, we can see exactly what happened.</td>
-</tr>
-<tr class="odd">
+<td>1 (local)<br>3 (container)</td>
 <td>Build and deploy</td>
 <td>A command-line tool creates, checks, tests, runs and deploys an
 agent as a container.</td>
@@ -251,14 +241,40 @@ agent as a container.</td>
 time.</td>
 </tr>
 <tr class="even">
+<td>1 onwards</td>
 <td>Testing: layered tests</td>
 <td>Tests are written first, in layers. Spec checks and unit tests cover
 the rules and each tool. Decision tests check the agent picks the right
 tool or helper for a fixed conversation. Full-run tests play a whole
-task with fake services and scripted model replies, including approval
-pause and resume.</td>
+task with fake services and scripted model replies.</td>
 <td>Agent answers vary from run to run, so most tests use fake or
 scripted parts to stay fast and repeatable.</td>
+</tr>
+<tr class="odd">
+<td>2</td>
+<td>Sub-agents</td>
+<td>The main agent can hand work to helper agents. Each helper has its
+own model, skills, tools and limits. A helper gets only the tools listed
+for it; nothing is passed down from the main agent, and a helper may use
+tools the main agent cannot. A helper's limits can never be higher than
+the main agent's.</td>
+<td>Helpers keep tasks focused and cheaper. The main agent can be a pure
+coordinator with no tools of its own, while each helper holds only the
+tools its job needs.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Tracing</td>
+<td>Every run is recorded with the spec
+version and run ID.</td>
+<td>When something goes wrong, we can see exactly what happened.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Live updates</td>
+<td>The client sees the agent's progress as it happens (HTTP streaming
+or WebSocket).</td>
+<td>Users need to see what the agent is doing during long tasks.</td>
 </tr>
 </tbody>
 </table>
