@@ -1,10 +1,7 @@
 {
   "name": "coordinator",
   "version": "0.3.1",
-  "build": {
-    "mode": "project",
-    "project": { "package_name": "coordinator", "runtime_requirement": "division-runtime==1.4.2" }
-  },
+  "build": { "package_name": "coordinator", "runtime_requirement": "division-runtime==1.4.2" },
   "model": { "model_id": "us.anthropic.claude-sonnet-4-6", "region": "eu-west-2" },
   "system_prompt": "prompts/main.md",
   "tools": [{ "name": "calc", "entrypoint": "tools.math.calc" }],
@@ -13,8 +10,10 @@
   "limits": {
     "model_calls": { "run_limit": 40, "exit_behavior": "end" },
     "tool_calls": { "run_limit": 80 },
-    "max_seconds": 600
+    "max_seconds": 600,
+    "max_turns": 30
   },
+  "harness": { "planning": true },
   "subagents": [
     {
       "name": "researcher",
@@ -27,7 +26,8 @@
       "limits": {
         "model_calls": { "run_limit": 10, "exit_behavior": "end" },
         "tool_calls": { "run_limit": 20 },
-        "max_seconds": 120
+        "max_seconds": 120,
+        "max_turns": 8
       },
       "response_format": {
         "schema": {
@@ -46,7 +46,8 @@
         "model_calls": { "run_limit": 5, "exit_behavior": "error" },
         "tool_calls": { "run_limit": 10 },
         "max_seconds": 60
-      }
+      },
+      "harness": { "filesystem": "off", "summarization": false }
     }
   ]
 }

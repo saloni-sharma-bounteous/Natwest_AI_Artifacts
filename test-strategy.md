@@ -20,7 +20,7 @@ Users create and deploy agents by editing a spec file. The platform must make su
 **In scope**
 
 * Spec schema and load-time rules.
-* Build output (project or container image).
+* Build output: the project (step 1, always) and the container image built from it (step 2, deploy only).
 * Deployed behaviour for the features the spec defines: tools, MCP servers, subagents, skills, limits, transports, model options, guardrails.
 * Model region and residency rules (pending decision, see section 9).
 
@@ -50,8 +50,8 @@ Each rule needs a good fixture (passes) and a bad fixture (fails).
 
 * Required fields present; no unknown fields.
 * `name` matches the agreed pattern; `version` is semantic (x.y.z).
-* `build.mode` matches its block (`project` or `image`, never both).
-* ECR repository URI is well formed.
+* `build` has `package\_name` and `runtime\_requirement`; there is no build mode.
+* `deploy.image.repository` is a well-formed ECR repository URI.
 * Model options: no `model` or `api\_key` inside `options`.
 * Each MCP server has exactly one auth method, or none.
 * `permissions.allow` entries use `tool:<name>` or `mcp:<server>.<tool>` form.
@@ -59,7 +59,11 @@ Each rule needs a good fixture (passes) and a bad fixture (fails).
 ### 5.2 References and limits (L2)
 
 * Every allowed tool and MCP tool exists in the shared catalog, and the MCP tool is listed on its server.
-* Every subagent limit is less than or equal to the main agent's limit, on every field.
+* Every subagent limit is less than or equal to the main agent's limit, on every field. For `max\_turns`: if the main agent sets it, every subagent that sets it must be less than or equal; a subagent may set it when the main agent does not.
+* `max\_turns` is lower than the same agent's `model\_calls.run\_limit` (the final no-tools call must fit).
+* `harness.filesystem` is not `off` for any agent whose `skills` list is non-empty.
+* `tracing.local.directory` resolves to a folder inside the agent directory. Warn when `directory` is set but `exporter` is `none`.
+* The deploy step fails before building an image when `deploy` is missing.
 * Every `\*\_env` variable name is set at load time. No secret values appear in the spec.
 * Every prompt, skill directory and tool entrypoint exists and resolves to a callable.
 * Warn when a catalog tool is not allowed by any agent.
@@ -77,7 +81,8 @@ Each rule needs a good fixture (passes) and a bad fixture (fails).
 
 ## 6\. Layer 3: golden build
 
-* Build each example and each approved template into its output (project or image, plus generated config).
+* Build each example and each approved template into its project (step 1), plus generated config.
+* For specs with `deploy`, check that the image (step 2) contains the step 1 project byte for byte, plus only the generated Dockerfile and base layers.
 * Store the output as a reviewed snapshot.
 * Any change to a snapshot needs review. A user who edits a template sees the diff before deploy.
 * Check that the same spec built twice gives identical output.
@@ -98,10 +103,19 @@ Each spec feature has tests. Each test uses the fake model unless marked otherwi
 |Subagent isolation|Subagent cannot use a tool outside its allow list|Tool record shows zero rows|
 |General-purpose subagent|Built-in subagent exposes no tools beyond the agent's allow lists|Tool list at runtime|
 |Skills|Subagent sees only its own skill set|Runtime skill listing|
+|Harness: planning|`write\_todos` is offered only when `planning: true` (control: flip the flag)|Tool list in model request log|
+|Harness: filesystem|`off`: no file tools; `read\_only`: no `write\_file`/`edit\_file` offered, and a scripted call to them is denied; `read\_write`: writes land in state. Never `execute`|Tool list, denial record, state|
+|Harness: summarization|With `true`, a scripted long run is summarized and completes; with `false`, no summary message appears|Message history, model request log|
+|Harness: no inheritance|Subagent with no `harness` block gets defaults, not the main agent's settings|Tool list per agent|
 |Limit: model calls|Run stops at the limit; `end` returns output, `error` fails the run|Model call count, response|
 |Limit: tool calls|Run stops at the limit|Tool record count|
 |Limit: time|Run is cut off at `max\_seconds`|Timing, response|
+|Limit: turns|After `max\_turns` tool-calling turns, the next model call has no tools bound and the run ends with a final answer; no tool runs after the limit (control: remove `max\_turns`, the scripted model keeps calling tools)|Model request log (tools list), tool record count, response|
 |Transports|`http` and `sse` respond on the invoke path; `ws` only when listed|Response|
+|Tracing, deployed|A run on AgentCore produces a trace in AgentCore Observability with `agent\_name`, `agent\_version`, `spec\_hash` and `run\_id`, whatever `tracing.local` says|Trace in CloudWatch|
+|Tracing, local file|Local run with `exporter: file` writes `<directory>/<run\_id>.jsonl` with one valid OTLP-JSON span per line, including subagent and tool spans (control: `exporter: none` writes no file)|Trace file|
+|Tracing, local off|Local run with default settings makes no exporter network calls and writes no trace files|Network stub, file system|
+|Tracing, build|`.traces/` content is never present in the built project or the image|Build output listing|
 |Model options|`temperature` and `max\_tokens` reach the model call|Trace or model request log|
 |Guardrail, main agent|Prompt that must be blocked is blocked|Response, guardrail trace|
 |Guardrail, subagent|Same prompt via a subagent is blocked (includes overridden model)|Response, guardrail trace|
@@ -156,7 +170,7 @@ A case is critical if a failure would let an agent act outside its permissions, 
 |CC-03|A model in the tree has no guardrail (main or subagent override)|Unfiltered content reaches users|G1|
 |CC-04|A guardrail is skipped at runtime on the subagent path|Rule passes but runtime does not enforce it|L4 guardrail subagent test|
 |CC-05|Subagent limits exceed the main agent's|Unbounded spend|L2 limit nesting check|
-|CC-06|Model-call, tool-call or time limit does not stop a run|Unbounded spend and runaway loops|L4 limit tests|
+|CC-06|Model-call, tool-call, turn or time limit does not stop a run|Unbounded spend and runaway loops|L4 limit tests|
 |CC-07|A subagent reads skills outside its own set|Information leak between agents|L4 skills test (blocked by shared-directory decision)|
 |CC-08|`DRAFT` guardrail version or `credentials\_profile` reaches a deployable build|Unpinned safety config; local credentials in production|G2; credentials rule in 5.1|
 |CC-09|Streaming runs with `async` guardrail processing|Unassessed chunks reach the user|G4|
@@ -207,6 +221,9 @@ Mutation testing checks the tests themselves. We inject a small, deliberate faul
 |S-11|Remove `run\_limit` from a subagent so it inherits nothing|L1 required-field check|CC-05|
 |S-12|Give a subagent a `skills` value that equals the main agent's|Skill isolation test|CC-07|
 |S-13|Change `version` without changing the image tag|Build tag rule|CC-11|
+|S-14|Set subagent `limits.max\_turns` above the main value|Limit nesting|CC-05|
+|S-15|Set `max\_turns` equal to or above `model\_calls.run\_limit`|Turn/model-call rule|CC-06|
+|S-16|Set `harness.filesystem` to `off` on an agent that has skills|Skills/filesystem rule|Non-critical|
 
 **M2 validator and build operators (examples)**
 

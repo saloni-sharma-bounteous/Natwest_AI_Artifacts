@@ -236,7 +236,10 @@ forever.</td>
 <td>1 (local)<br>3 (container)</td>
 <td>Build and deploy</td>
 <td>A command-line tool creates, checks, tests, runs and deploys an
-agent as a container.</td>
+agent in two steps. Step 1 always builds the agent as a Python project,
+used for local runs and tests. Step 2, only for deployment, packages
+that same project into a container image and deploys it to
+AgentCore.</td>
 <td>Anyone can go from spec to running agent the same way every
 time.</td>
 </tr>
@@ -251,6 +254,15 @@ task with fake services and scripted model replies.</td>
 scripted parts to stay fast and repeatable.</td>
 </tr>
 <tr class="odd">
+<td>1</td>
+<td>Agent harness</td>
+<td>Built-in helpers each agent can switch on or off in the spec: a task
+list for planning, a private scratch file area (off, read-only or
+read-write), and automatic summarising of long conversations.</td>
+<td>Long tasks need planning and memory, while short or sensitive agents
+should run with as little as possible.</td>
+</tr>
+<tr class="even">
 <td>2</td>
 <td>Sub-agents</td>
 <td>The main agent can hand work to helper agents. Each helper has its
@@ -262,14 +274,15 @@ the main agent's.</td>
 coordinator with no tools of its own, while each helper holds only the
 tools its job needs.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>2</td>
 <td>Tracing</td>
-<td>Every run is recorded with the spec
-version and run ID.</td>
+<td>Every run on AgentCore is recorded with the spec
+version and run ID. When running locally, tracing is off by default
+and can be switched on in the spec to write traces to a local file.</td>
 <td>When something goes wrong, we can see exactly what happened.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>3</td>
 <td>Live updates</td>
 <td>The client sees the agent's progress as it happens (HTTP streaming

@@ -18,7 +18,7 @@ properties:
     type: string
     pattern: "^[a-z][a-z0-9-]{1,62}$"
   version:
-    description: The agent's own version. In image mode this is the container image tag.
+    description: The agent's own version. Also the container image tag in the deploy step.
     type: string
     pattern: "^\\d+\\.\\d+\\.\\d+$"
   description:
@@ -27,6 +27,8 @@ properties:
     default: ''
   build:
     "$ref": "#/$defs/Build"
+  deploy:
+    "$ref": "#/$defs/Deploy"
   model:
     "$ref": "#/$defs/BedrockModel"
   system_prompt:
@@ -59,6 +61,9 @@ properties:
   limits:
     description: Hard caps on every run. Applies to the main agent. Subagents may set lower limits.
     "$ref": "#/$defs/Limits"
+  harness:
+    description: Built-in capabilities of the main agent. See Harness.
+    "$ref": "#/$defs/Harness"
   response_format:
     description: Optional. Shape of the main agent's final result. When set, the final output must validate against it.
     "$ref": "#/$defs/ResponseFormat"
@@ -82,47 +87,11 @@ properties:
       - http
       - sse
       - ws
+  tracing:
+    "$ref": "#/$defs/Tracing"
 "$defs":
   Build:
-    description: Output artifact. 'project' produces a Python project that depends on the runtime module. 'image' produces a container image pushed to an ECR repository, ready to deploy to AgentCore.
-    type: object
-    additionalProperties: false
-    required:
-    - mode
-    properties:
-      mode:
-        type: string
-        enum:
-        - project
-        - image
-      project:
-        "$ref": "#/$defs/ProjectBuild"
-      image:
-        "$ref": "#/$defs/ImageBuild"
-    allOf:
-    - if:
-        properties:
-          mode:
-            const: project
-        required:
-        - mode
-      then:
-        required:
-        - project
-        properties:
-          image: false
-    - if:
-        properties:
-          mode:
-            const: image
-        required:
-        - mode
-      then:
-        required:
-        - image
-        properties:
-          project: false
-  ProjectBuild:
+    description: Step 1, always run. Produces a Python project that depends on the runtime module. The project is what runs locally, what the tests use, and what step 2 packages into an image.
     type: object
     additionalProperties: false
     required:
@@ -137,7 +106,17 @@ properties:
         description: Pinned runtime module dependency, e.g. division-runtime==1.4.2. The generated project depends on this exact version.
         type: string
         pattern: "^[A-Za-z0-9._-]+==[0-9][A-Za-z0-9.!+_-]*$"
+  Deploy:
+    description: 'Optional. Step 2: packages the step 1 project, unchanged, into a container image, pushes it to ECR and deploys it to AgentCore Runtime. Required only when deploying; local build, run and test do not need it.'
+    type: object
+    additionalProperties: false
+    required:
+    - image
+    properties:
+      image:
+        "$ref": "#/$defs/ImageBuild"
   ImageBuild:
+    description: Container image built from the step 1 project.
     type: object
     additionalProperties: false
     required:
@@ -333,7 +312,7 @@ properties:
         items:
           "$ref": "#/$defs/ToolRef"
   Limits:
-    description: Hard caps on a single run. Enforced by ModelCallLimitMiddleware, ToolCallLimitMiddleware, and a wall-clock timer.
+    description: Hard caps on a single run. Enforced by ModelCallLimitMiddleware, ToolCallLimitMiddleware, MaxTurnsMiddleware, and a wall-clock timer.
     type: object
     additionalProperties: false
     required:
@@ -375,6 +354,11 @@ properties:
         type: integer
         minimum: 1
         maximum: 3600
+      max_turns:
+        description: Optional. Maximum agent loop turns per run. One turn is one model response that requests tools, followed by running those tools; the final answer is not a turn. When reached, the agent makes one last model call with no tools bound and returns its final answer. Must be lower than model_calls.run_limit so that call fits. Omit for no turn cap (model_calls still applies). Enforced by MaxTurnsMiddleware.
+        type: integer
+        minimum: 1
+        maximum: 499
   Subagent:
     description: A subagent. It has its own skills and permissions; its tools and MCP tools are exactly those its permissions.allow selects from the shared catalog. Nothing is inherited from the main agent. Its limits must not exceed the main agent's.
     type: object
@@ -420,8 +404,57 @@ properties:
       limits:
         description: Must not exceed the main agent's limits on any field.
         "$ref": "#/$defs/Limits"
+      harness:
+        description: Built-in capabilities of this subagent. Not inherited from the main agent.
+        "$ref": "#/$defs/Harness"
       response_format:
         "$ref": "#/$defs/ResponseFormat"
+  Harness:
+    description: Optional. Built-in deepagents capabilities for this agent. The main agent and each subagent set their own; nothing is inherited. Omit for the defaults. Tool-call repair (PatchToolCallsMiddleware) is always on and cannot be turned off.
+    type: object
+    additionalProperties: false
+    default: {}
+    properties:
+      planning:
+        description: Adds the write_todos tool (TodoListMiddleware) so the agent keeps a task list during multi-step work. Each write_todos call counts toward tool_calls and max_turns.
+        type: boolean
+        default: false
+      filesystem:
+        description: 'Virtual file system scoped to the run (FilesystemMiddleware on StateBackend). off: no file tools. read_only: ls, read_file, glob, grep; needed to read skills. read_write: also write_file and edit_file, and large tool results are saved to files instead of kept in context. Must not be off when skills is non-empty. execute is never available.'
+        type: string
+        enum:
+        - 'off'
+        - read_only
+        - read_write
+        default: read_only
+      summarization:
+        description: When the conversation nears the model's context limit, older messages are replaced by a summary (SummarizationMiddleware) written by the agent's own guarded model. Turn off for short runs where every message must stay word for word.
+        type: boolean
+        default: true
+  Tracing:
+    description: Optional. Where run traces go. On AgentCore, traces always go to AgentCore Observability through OpenTelemetry and cannot be turned off. local applies only when the agent runs outside AgentCore (CLI run and local tests). Applies to the whole run, including subagents.
+    type: object
+    additionalProperties: false
+    default: {}
+    properties:
+      local:
+        description: Tracing for local runs. Omit to turn local tracing off.
+        type: object
+        additionalProperties: false
+        default: {}
+        properties:
+          exporter:
+            description: 'none: no traces are recorded locally (default). file: spans are written as OpenTelemetry JSON, one line per span, to <directory>/<run_id>.jsonl.'
+            type: string
+            enum:
+            - none
+            - file
+            default: none
+          directory:
+            description: Folder for local trace files, relative to the agent directory. Must stay inside it. Created if missing, kept out of version control and never copied into a build. Traces contain prompts, tool arguments and results.
+            type: string
+            pattern: "^(?!/)(?!.*[.][.])[A-Za-z0-9._/-]+$"
+            default: ".traces"
   ResponseFormat:
     description: The shape of a result. For a subagent, its final output must validate against this JSON Schema and the main agent receives the parsed object, not free text. For the main agent, it shapes the final result.
     type: object
