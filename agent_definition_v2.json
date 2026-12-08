@@ -106,9 +106,74 @@
       "description": "Optional. Step 2: packages the step 1 project, unchanged, into a container image, pushes it to ECR and deploys it to AgentCore Runtime. Required only when deploying; local build, run and test do not need it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["image"],
+      "required": ["image", "agentcore"],
       "properties": {
-        "image": { "$ref": "#/$defs/ImageBuild" }
+        "image": { "$ref": "#/$defs/ImageBuild" },
+        "agentcore": { "$ref": "#/$defs/AgentCoreDeploy" }
+      }
+    },
+    "AgentCoreDeploy": {
+      "description": "AgentCore Runtime settings used by the deploy step. One spec targets one AWS account and environment.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_role_arn"],
+      "properties": {
+        "execution_role_arn": {
+          "description": "IAM role the runtime runs as. Created by infrastructure code, not by the deploy step. Must have the permissions listed in the generated deploy/iam-policy.json.",
+          "type": "string",
+          "pattern": "^arn:aws(-[a-z]+)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$"
+        },
+        "network": {
+          "description": "Network mode. public: the runtime has internet access. vpc: the runtime runs in the given subnets and security groups.",
+          "type": "object",
+          "additionalProperties": false,
+          "default": { "mode": "public" },
+          "required": ["mode"],
+          "properties": {
+            "mode": { "type": "string", "enum": ["public", "vpc"] },
+            "subnet_ids": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^subnet-[0-9a-f]{8,17}$" }
+            },
+            "security_group_ids": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^sg-[0-9a-f]{8,17}$" }
+            }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "mode": { "const": "vpc" } }, "required": ["mode"] },
+              "then": { "required": ["subnet_ids", "security_group_ids"] },
+              "else": { "properties": { "subnet_ids": false, "security_group_ids": false } }
+            }
+          ]
+        },
+        "inbound_auth": {
+          "description": "Who may invoke the runtime. iam (default): callers sign requests with SigV4. jwt: callers send a bearer token checked against an OIDC discovery URL.",
+          "type": "object",
+          "default": { "iam": {} },
+          "minProperties": 1,
+          "maxProperties": 1,
+          "properties": {
+            "iam": { "type": "object", "additionalProperties": false },
+            "jwt": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["discovery_url"],
+              "anyOf": [ { "required": ["allowed_audiences"] }, { "required": ["allowed_clients"] } ],
+              "properties": {
+                "discovery_url": {
+                  "description": "OIDC discovery URL ending in /.well-known/openid-configuration.",
+                  "type": "string",
+                  "pattern": "^https://.+/\\.well-known/openid-configuration$"
+                },
+                "allowed_audiences": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+                "allowed_clients": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
       }
     },
     "ImageBuild": {

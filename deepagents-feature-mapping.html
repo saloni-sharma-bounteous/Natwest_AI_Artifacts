@@ -38,7 +38,7 @@
 LangGraph and Amazon Bedrock AgentCore.</p>
 <p><b>Assumed stack:</b> <code>deepagents</code> (with <code>SkillsMiddleware</code>), <code>langchain</code> v1
 (<code>create_agent</code> + <code>langchain.agents.middleware</code>), <code>langchain-aws</code>
-(<code>ChatBedrockConverse</code>), <code>langchain-mcp-adapters</code>, <code>langgraph-checkpoint-aws</code>,
+(<code>ChatBedrockConverse</code>), <code>langchain-mcp-adapters</code>, <code>opentelemetry-instrumentation-langchain</code> (OpenLLMetry),
 <code>bedrock-agentcore</code>. Class and argument names below should be checked against the exact
 versions pinned in <code>division-runtime</code>; the deepagents API has changed between minor releases.</p>
 
@@ -83,7 +83,7 @@ versions pinned in <code>division-runtime</code>; the deepagents API has changed
 <td><span class="tag outside">outside</span> CLI, two steps. Step 1 (always): build a project that calls the runtime builder. Step 2 (deploy): package that project into an image and deploy it to AgentCore Runtime.</td></tr>
 <tr><td>1 onwards</td><td>Testing</td>
 <td>n/a</td>
-<td><span class="tag native">native</span> <code>GenericFakeChatModel</code> / scripted chat model, <code>InMemorySaver</code>, <code>StateBackend</code>; the agent graph is driven directly in tests.</td></tr>
+<td><span class="tag native">native</span> <code>GenericFakeChatModel</code> / scripted chat model, <code>StateBackend</code>, no checkpointer; the agent graph is driven directly in tests.</td></tr>
 <tr><td>1</td><td>Agent harness</td>
 <td><code>harness</code>, <code>subagents[].harness</code></td>
 <td><span class="tag config">config</span> <code>TodoListMiddleware</code> (<code>planning</code>), <code>FilesystemMiddleware</code> (<code>filesystem</code>), <code>SummarizationMiddleware</code> (<code>summarization</code>). <span class="tag native">native</span> <code>PatchToolCallsMiddleware</code>, always on. See 3.13.</td></tr>
@@ -104,7 +104,7 @@ versions pinned in <code>division-runtime</code>; the deepagents API has changed
 <td><span class="tag config">config</span> <code>RunnableConfig</code> <code>run_id</code> / <code>metadata</code> / <code>tags</code>; OpenTelemetry. On AgentCore: always exported to AgentCore Observability. Local: off, or a JSONL file per run.</td></tr>
 <tr><td>3 (<code>http</code> in 1)</td><td>Live updates</td>
 <td><code>transports</code></td>
-<td><span class="tag native">native</span> LangGraph <code>astream(stream_mode=[...], subgraphs=True)</code>. <span class="tag config">config</span> <code>BedrockAgentCoreApp</code>: <code>http</code> and <code>sse</code> on <code>POST /invocations</code>, <code>ws</code> on <code>/ws</code>, the only paths the AgentCore contract supports.</td></tr>
+<td><span class="tag native">native</span> LangGraph <code>astream(stream_mode=[...], subgraphs=True)</code>. <span class="tag config">config</span> FastAPI app: <code>http</code> and <code>sse</code> on <code>POST /invocations</code>, <code>ws</code> on <code>/ws</code>, the only paths the AgentCore contract supports.</td></tr>
 </tbody>
 </table>
 
@@ -118,7 +118,7 @@ It reads a validated spec and does the following:</p>
 <li>Builds a per-agent middleware list (section 4) from <code>limits</code>, <code>skills</code> and permissions.</li>
 <li>Builds subagents (<code>SubAgent</code> or <code>CompiledSubAgent</code>), then the main agent with <code>SubAgentMiddleware</code>.</li>
 <li>Adds harness middleware according to each agent's <code>harness</code> block (3.13).</li>
-<li>Compiles with a checkpointer and the backend.</li>
+<li>Compiles with the backend and <b>no checkpointer</b>: agents are stateless, so each invocation starts empty.</li>
 </ol>
 
 <div class="note"><b>Recommendation:</b> assemble with <code>langchain.agents.create_agent</code> and an explicit
@@ -187,7 +187,7 @@ name and description (from <code>SKILL.md</code> front matter) in the system pro
 <li>One <code>MultiServerMCPClient</code> connection per <code>mcp_servers[]</code> entry: <code>{"transport": "streamable_http" | "sse", "url": os.environ[endpoint_env], "auth": &lt;httpx.Auth&gt;}</code>.</li>
 <li><b>No auth:</b> no <code>auth</code> key.</li>
 <li><b>IAM:</b> custom <code>SigV4HttpxAuth(httpx.Auth)</code> that signs each request with <code>botocore.auth.SigV4Auth</code>, service <code>bedrock-agentcore</code> (or the spec value), region from spec or runtime.</li>
-<li><b>OAuth client credentials:</b> custom <code>OAuthClientCredentialsAuth(httpx.Auth)</code> that fetches a token from <code>token_url_env</code>, caches it until expiry, refreshes on 401. AgentCore Identity can supply the token instead if used.</li>
+<li><b>OAuth client credentials:</b> custom <code>OAuthClientCredentialsAuth(httpx.Auth)</code> that fetches a token from <code>token_url_env</code>, caches it until expiry, refreshes on 401. On AgentCore, <code>client_secret_env</code> holds a Secrets Manager ARN that the runtime resolves at start-up (<code>agent-runtime-spec.md</code> 9.4).</li>
 <li>After <code>get_tools()</code>, only tools named in <code>mcp_servers[].tools</code> are kept, and they are re-keyed as <code>mcp:&lt;server&gt;.&lt;tool&gt;</code>. MCP tool names can clash across servers, so the tool name shown to the model should be prefixed (for example <code>gateway__search_kb</code>).</li>
 <li>AgentCore Gateway tool names already have a target prefix (<code>target___tool</code>). The spec's tool name must match what the gateway actually returns; check this in L2/CI.</li>
 </ul>
@@ -256,9 +256,9 @@ and retries when the output fails validation. Validation retries count as model 
 
 <h3>3.9 Live updates and transports</h3>
 <p><span class="tag native">native</span> <span class="tag config">config</span> Only what the AgentCore Runtime HTTP protocol
-contract supports is used. The container runs a <code>BedrockAgentCoreApp</code> on port 8080, which serves the three paths in the
+contract supports is used. One FastAPI app, the same locally and in the container, runs on port 8080 and serves the three paths in the
 contract: <code>POST /invocations</code> (JSON or SSE response), <code>GET /ping</code> (health), and <code>/ws</code> (WebSocket).
-Clients never call the container directly; they call the AgentCore service API, which forwards to these paths.</p>
+Clients never call the container directly; they call the AgentCore service API, which forwards to these paths. Request and response formats, and the local-to-AgentCore details, are in <code>agent-runtime-spec.md</code>.</p>
 <table>
 <thead><tr><th>Spec value</th><th>Container path</th><th>Client calls</th><th>Entrypoint behaviour</th></tr></thead>
 <tbody>
@@ -267,13 +267,13 @@ Clients never call the container directly; they call the AgentCore service API, 
 <tr><td><code>sse</code></td><td><code>POST /invocations</code>, <code>text/event-stream</code> response</td><td><code>InvokeAgentRuntime</code> (streamed response body)</td>
 <td>The entrypoint returns an async generator over <code>agent.astream(..., stream_mode=["updates", "messages", "custom"], subgraphs=True)</code>; AgentCore sends each yielded item as an SSE event. <code>subgraphs=True</code> includes subagent progress, tagged with the subagent's namespace.</td></tr>
 <tr><td><code>ws</code></td><td><code>/ws</code> (fixed path, same port)</td><td><code>InvokeAgentRuntimeWithWebsocketStream</code> (<code>wss://bedrock-agentcore.&lt;region&gt;.amazonaws.com/runtimes/&lt;agentRuntimeArn&gt;/ws</code>)</td>
-<td>WebSocket handler registered with <code>@app.websocket</code>: accepts the connection, runs the same stream loop and sends each item as a text frame. Only registered when <code>ws</code> is in <code>transports</code>.</td></tr>
+<td>FastAPI WebSocket route on <code>/ws</code>: accepts the connection, runs the same stream loop and sends each item as a text frame. Only registered when <code>ws</code> is in <code>transports</code>.</td></tr>
 </tbody>
 </table>
 <ul>
 <li><b>http and sse share one path.</b> AgentCore has a single <code>/invocations</code> endpoint, and the response type depends on what the entrypoint returns (object = JSON, generator = SSE). When both are listed, the request payload chooses, for example <code>"stream": true</code>. When only one is listed, the entrypoint always uses that one and rejects the other.</li>
-<li><b>Session:</b> the AgentCore session id (<code>runtimeSessionId</code>) is used as the LangGraph <code>thread_id</code>, so every turn of a conversation goes to the same microVM and the same checkpoint.</li>
-<li><b>Inbound auth</b> is handled by AgentCore (SigV4 or a JWT authorizer), not by the entrypoint.</li>
+<li><b>Session:</b> agents are stateless. The AgentCore session id (<code>runtimeSessionId</code>) is used for routing and to group traces (<code>session.id</code>), not as a LangGraph <code>thread_id</code>. Two invocations with the same session id are independent.</li>
+<li><b>Inbound auth</b> is handled by AgentCore, as set in <code>deploy.agentcore.inbound_auth</code> (IAM/SigV4 or a JWT authorizer), not by the app.</li>
 <li><b>WebSocket retries:</b> the AWS SDKs do not retry WebSocket calls automatically, so clients must reconnect and retry themselves.</li>
 <li><b>Not used:</b> AgentCore's other protocols (MCP, A2A, AG-UI). The spec has no value for them, and the <code>/ws</code> path cannot be changed.</li>
 <li>Tools can emit progress with <code>get_stream_writer()</code> (the <code>custom</code> stream mode).</li>
@@ -285,14 +285,13 @@ Clients never call the container directly; they call the AgentCore service API, 
 <p><span class="tag config">config</span> Each invocation config carries:</p>
 <pre><code>config = {
     "run_id": uuid4(),                         # returned to the client
-    "configurable": {"thread_id": session_id},
     "metadata": {"agent_name": spec.name, "agent_version": spec.version,
                  "spec_hash": SPEC_HASH, "runtime_version": RUNTIME_VERSION},
     "tags": [f"agent:{spec.name}", f"v:{spec.version}"],
 }</code></pre>
 <ul>
 <li>LangGraph passes this config down to every node, tool, and subagent, so all spans share one root run.</li>
-<li>Spans come from an OpenTelemetry instrumentation for LangChain/LangGraph registered at start-up. Where they go depends on where the agent runs; the runtime tells the two apart by an environment variable that the CLI sets for local runs (for example <code>DIVISION_RUNTIME_MODE=local</code>).</li>
+<li>Spans come from OpenLLMetry (<code>opentelemetry-instrumentation-langchain</code>) registered at start-up, without <code>Traceloop.init()</code>. Where they go depends on where the agent runs; the runtime tells the two apart by an environment variable that the CLI sets for local runs (<code>DIVISION_RUNTIME_MODE=local</code> or <code>agentcore</code>; see <code>agent-runtime-spec.md</code> section 6).</li>
 </ul>
 <table>
 <thead><tr><th>Where the agent runs</th><th>Spec</th><th>Exporter</th></tr></thead>
@@ -322,7 +321,7 @@ Clients never call the container directly; they call the AgentCore service API, 
 <ul>
 <li><b>Fake model:</b> <code>GenericFakeChatModel</code> (or a small scripted <code>BaseChatModel</code> that supports <code>bind_tools</code>) returns a fixed list of <code>AIMessage</code>s with tool calls. The builder accepts a model override for tests.</li>
 <li><b>Decision tests:</b> one model step on a fixed conversation; assert which tool or <code>task(subagent_type=...)</code> is called.</li>
-<li><b>Full-run tests:</b> <code>InMemorySaver</code> + <code>StateBackend</code>; mock tools and a stub MCP server record each call to a test-owned store; assert on that store, not on the agent's reply.</li>
+<li><b>Full-run tests:</b> <code>StateBackend</code>, no checkpointer; mock tools and a stub MCP server record each call to a test-owned store; assert on that store, not on the agent's reply.</li>
 <li><b>Limits:</b> a scripted model that never stops calling tools proves each limit middleware (counts and <code>end</code>/<code>error</code>).</li>
 <li><b>Controls:</b> each test also runs with the middleware removed from the list (for example the allowlist) to show the test detects its absence.</li>
 </ul>
@@ -338,7 +337,7 @@ Clients never call the container directly; they call the AgentCore service API, 
 <tr><td><code>filesystem</code></td><td><code>read_only</code></td><td><code>FilesystemMiddleware</code> on <code>StateBackend</code></td>
 <td><b>Required if the agent has skills:</b> the agent opens <code>SKILL.md</code> and its files with <code>read_file</code>, so <code>off</code> is rejected by L2 when <code>skills</code> is non-empty.
 <code>read_only</code> keeps <code>ls</code>, <code>read_file</code>, <code>glob</code>, <code>grep</code>; the builder hides <code>write_file</code> / <code>edit_file</code> in <code>wrap_model_call</code>, blocks them in <code>ToolAllowlistMiddleware</code>, and turns off large-result eviction.
-<code>read_write</code> adds the write tools and saves large tool results to files instead of the conversation, which helps when tools return big documents. Files live in graph state, so they are saved by the checkpointer; for customer data, check this against the retention policy before using <code>read_write</code>.
+<code>read_write</code> adds the write tools and saves large tool results to files instead of the conversation, which helps when tools return big documents. Files live in graph state for the run only: there is no checkpointer, so they are gone when the invocation ends.
 <code>off</code> suits agents with no skills, for example a calculator subagent.</td></tr>
 <tr><td><code>summarization</code></td><td><code>true</code></td><td><code>SummarizationMiddleware</code> (agent's guarded model)</td>
 <td>Recommended for any agent that can make many calls or get large tool results: without it, a long run fails when it goes over the model's context window. Turn off for short agents where every message must stay word for word (for example, for audit), and keep <code>limits</code> tight so the context cannot overflow. Summary calls do not count toward <code>model_calls</code>.</td></tr>

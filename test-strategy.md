@@ -65,6 +65,8 @@ Each rule needs a good fixture (passes) and a bad fixture (fails).
 * `tracing.local.directory` resolves to a folder inside the agent directory. Warn when `directory` is set but `exporter` is `none`.
 * The deploy step fails before building an image when `deploy` is missing.
 * Every `\*\_env` variable name is set at load time. No secret values appear in the spec.
+* Deploy: every `client\_secret\_env` value in `deploy/agentcore.env` is a Secrets Manager ARN under `agents/<name>/`.
+* `deploy.agentcore.network.mode: vpc` has subnets and security groups; `public` has neither (L1).
 * Every prompt, skill directory and tool entrypoint exists and resolves to a callable.
 * Warn when a catalog tool is not allowed by any agent.
 * Subagent `description` is non-empty.
@@ -115,6 +117,8 @@ Each spec feature has tests. Each test uses the fake model unless marked otherwi
 |Tracing, deployed|A run on AgentCore produces a trace in AgentCore Observability with `agent\_name`, `agent\_version`, `spec\_hash` and `run\_id`, whatever `tracing.local` says|Trace in CloudWatch|
 |Tracing, local file|Local run with `exporter: file` writes `<directory>/<run\_id>.jsonl` with one valid OTLP-JSON span per line, including subagent and tool spans (control: `exporter: none` writes no file)|Trace file|
 |Tracing, local off|Local run with default settings makes no exporter network calls and writes no trace files|Network stub, file system|
+|Stateless runs|Two invocations with the same session ID are independent; the graph has no checkpointer|Second response, graph config|
+|Secrets|A Secrets Manager ARN in an `\*\_env` variable is resolved before the agent is built; the value never appears in logs, traces or responses|Stub secret store, log and trace scan|
 |Tracing, build|`.traces/` content is never present in the built project or the image|Build output listing|
 |Model options|`temperature` and `max\_tokens` reach the model call|Trace or model request log|
 |Guardrail, main agent|Prompt that must be blocked is blocked|Response, guardrail trace|

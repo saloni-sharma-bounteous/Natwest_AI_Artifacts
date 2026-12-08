@@ -7,6 +7,11 @@
     "image": {
       "repository": "123456789012.dkr.ecr.eu-west-2.amazonaws.com/support-agent",
       "platform": "linux/arm64"
+    },
+    "agentcore": {
+      "execution_role_arn": "arn:aws:iam::123456789012:role/support-agent-runtime",
+      "network": { "mode": "public" },
+      "inbound_auth": { "iam": {} }
     }
   },
   "model": {
