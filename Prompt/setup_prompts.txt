@@ -1,0 +1,8 @@
+Test Strategy:
+I am building an agent runtime to create agents on langgraph and deploy agents on agentcore using template. My purpose is to make agent creation and deployment faster. The json and yaml I created are the specs that needs to be used for this. Any user should be able to update the template and create their own agent and deploy it on agent core. Refer the test plan shared and Based on that build a testing approach for me. Kep it simple and cover all aspects.
+
+Generation of Mapping file:
+Use the agent definition and map the features to deepagent features (eg, middleware etc) with notes on how the deepagent features will be used to implement the feature. use the v2 version.
+
+Creation of phase wise spec for Kiro:
+I want to migrate these file to Kiro. I am going to do my development on Kiro. I want to develop it in phases. Create phase wise spec file with clear instrcutions on what and how will each phase be executed.
