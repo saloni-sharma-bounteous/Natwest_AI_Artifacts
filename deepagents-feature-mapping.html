@@ -40,7 +40,7 @@ LangGraph and Amazon Bedrock AgentCore.</p>
 (<code>create_agent</code> + <code>langchain.agents.middleware</code>), <code>langchain-aws</code>
 (<code>ChatBedrockConverse</code>), <code>langchain-mcp-adapters</code>, <code>opentelemetry-instrumentation-langchain</code> (OpenLLMetry),
 <code>bedrock-agentcore</code>. Class and argument names below should be checked against the exact
-versions pinned in <code>division-runtime</code>; the deepagents API has changed between minor releases.</p>
+versions pinned in <code>agent-runtime</code>; the deepagents API has changed between minor releases.</p>
 
 <p>
 <span class="tag native">native</span> deepagents / LangChain component used as-is &nbsp;
@@ -104,7 +104,7 @@ versions pinned in <code>division-runtime</code>; the deepagents API has changed
 <td><span class="tag config">config</span> <code>RunnableConfig</code> <code>run_id</code> / <code>metadata</code> / <code>tags</code>; OpenTelemetry. On AgentCore: always exported to AgentCore Observability. Local: off, or a JSONL file per run.</td></tr>
 <tr><td>3 (<code>http</code> in 1)</td><td>Live updates</td>
 <td><code>transports</code></td>
-<td><span class="tag native">native</span> LangGraph <code>astream(stream_mode=[...], subgraphs=True)</code>. <span class="tag config">config</span> FastAPI app: <code>http</code> and <code>sse</code> on <code>POST /invocations</code>, <code>ws</code> on <code>/ws</code>, the only paths the AgentCore contract supports.</td></tr>
+<td><span class="tag native">native</span> LangGraph <code>astream(stream_mode=[...], subgraphs=True)</code>. <span class="tag config">config</span> <code>BedrockAgentCoreApp</code> in the image (FastAPI in project mode): <code>http</code> and <code>sse</code> on <code>POST /invocations</code>, <code>ws</code> on <code>/ws</code>, the only paths the AgentCore contract supports.</td></tr>
 </tbody>
 </table>
 
@@ -186,7 +186,7 @@ name and description (from <code>SKILL.md</code> front matter) in the system pro
 <ul>
 <li>One <code>MultiServerMCPClient</code> connection per <code>mcp_servers[]</code> entry: <code>{"transport": "streamable_http" | "sse", "url": os.environ[endpoint_env], "auth": &lt;httpx.Auth&gt;}</code>.</li>
 <li><b>No auth:</b> no <code>auth</code> key.</li>
-<li><b>IAM:</b> custom <code>SigV4HttpxAuth(httpx.Auth)</code> that signs each request with <code>botocore.auth.SigV4Auth</code>, service <code>bedrock-agentcore</code> (or the spec value), region from spec or runtime.</li>
+<li><b>IAM:</b> custom <code>SigV4HttpxAuth(httpx.Auth)</code> that signs each request with <code>botocore.auth.SigV4Auth</code>, service <code>bedrock-agentcore</code> (or the spec value), region <code>auth.iam.region</code> or else the main agent's <code>model.region</code>.</li>
 <li><b>OAuth client credentials:</b> custom <code>OAuthClientCredentialsAuth(httpx.Auth)</code> that fetches a token from <code>token_url_env</code>, caches it until expiry, refreshes on 401. On AgentCore, <code>client_secret_env</code> holds a Secrets Manager ARN that the runtime resolves at start-up (<code>agent-runtime-spec.md</code> 9.4).</li>
 <li>After <code>get_tools()</code>, only tools named in <code>mcp_servers[].tools</code> are kept, and they are re-keyed as <code>mcp:&lt;server&gt;.&lt;tool&gt;</code>. MCP tool names can clash across servers, so the tool name shown to the model should be prefixed (for example <code>gateway__search_kb</code>).</li>
 <li>AgentCore Gateway tool names already have a target prefix (<code>target___tool</code>). The spec's tool name must match what the gateway actually returns; check this in L2/CI.</li>
@@ -256,7 +256,7 @@ and retries when the output fails validation. Validation retries count as model 
 
 <h3>3.9 Live updates and transports</h3>
 <p><span class="tag native">native</span> <span class="tag config">config</span> Only what the AgentCore Runtime HTTP protocol
-contract supports is used. One FastAPI app, the same locally and in the container, runs on port 8080 and serves the three paths in the
+contract supports is used. The container runs <code>BedrockAgentCoreApp</code>; project mode (local) runs a FastAPI app with the same contract. Both are thin adapters over one shared <code>AgentService</code>, on port 8080, serving the three paths in the
 contract: <code>POST /invocations</code> (JSON or SSE response), <code>GET /ping</code> (health), and <code>/ws</code> (WebSocket).
 Clients never call the container directly; they call the AgentCore service API, which forwards to these paths. Request and response formats, and the local-to-AgentCore details, are in <code>agent-runtime-spec.md</code>.</p>
 <table>
@@ -267,7 +267,7 @@ Clients never call the container directly; they call the AgentCore service API, 
 <tr><td><code>sse</code></td><td><code>POST /invocations</code>, <code>text/event-stream</code> response</td><td><code>InvokeAgentRuntime</code> (streamed response body)</td>
 <td>The entrypoint returns an async generator over <code>agent.astream(..., stream_mode=["updates", "messages", "custom"], subgraphs=True)</code>; AgentCore sends each yielded item as an SSE event. <code>subgraphs=True</code> includes subagent progress, tagged with the subagent's namespace.</td></tr>
 <tr><td><code>ws</code></td><td><code>/ws</code> (fixed path, same port)</td><td><code>InvokeAgentRuntimeWithWebsocketStream</code> (<code>wss://bedrock-agentcore.&lt;region&gt;.amazonaws.com/runtimes/&lt;agentRuntimeArn&gt;/ws</code>)</td>
-<td>FastAPI WebSocket route on <code>/ws</code>: accepts the connection, runs the same stream loop and sends each item as a text frame. Only registered when <code>ws</code> is in <code>transports</code>.</td></tr>
+<td>WebSocket handler on <code>/ws</code> (<code>@app.websocket</code> on <code>BedrockAgentCoreApp</code>, a FastAPI route locally): accepts the connection, runs the same stream loop and sends each item as a text frame. Only registered when <code>ws</code> is in <code>transports</code>.</td></tr>
 </tbody>
 </table>
 <ul>
@@ -291,7 +291,7 @@ Clients never call the container directly; they call the AgentCore service API, 
 }</code></pre>
 <ul>
 <li>LangGraph passes this config down to every node, tool, and subagent, so all spans share one root run.</li>
-<li>Spans come from OpenLLMetry (<code>opentelemetry-instrumentation-langchain</code>) registered at start-up, without <code>Traceloop.init()</code>. Where they go depends on where the agent runs; the runtime tells the two apart by an environment variable that the CLI sets for local runs (<code>DIVISION_RUNTIME_MODE=local</code> or <code>agentcore</code>; see <code>agent-runtime-spec.md</code> section 6).</li>
+<li>Spans come from OpenLLMetry (<code>opentelemetry-instrumentation-langchain</code>) registered at start-up, without <code>Traceloop.init()</code>. Where they go depends on where the agent runs; the runtime tells the two apart by an environment variable that the CLI sets for local runs (<code>AGENT_RUNTIME_MODE=local</code> or <code>agentcore</code>; see <code>agent-runtime-spec.md</code> section 6).</li>
 </ul>
 <table>
 <thead><tr><th>Where the agent runs</th><th>Spec</th><th>Exporter</th></tr></thead>

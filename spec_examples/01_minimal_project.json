@@ -1,7 +1,7 @@
 {
   "name": "hello-agent",
   "version": "1.0.0",
-  "build": { "package_name": "hello_agent", "runtime_requirement": "division-runtime==1.4.2" },
+  "build": { "package_name": "hello_agent", "runtime_requirement": "agent-runtime==1.4.2" },
   "model": { "model_id": "us.anthropic.claude-sonnet-4-6", "region": "eu-west-2" },
   "system_prompt": "prompts/main.md",
   "permissions": { "allow": [] },

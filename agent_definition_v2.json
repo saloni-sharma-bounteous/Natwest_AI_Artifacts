@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.division-agents.invalid/agent/v2/agent.schema.json",
+  "$id": "https://schemas.agents.invalid/agent/v2/agent.schema.json",
   "title": "Agent spec (LangGraph on AWS Bedrock)",
   "description": "One file describes one LangGraph agent running on AWS Bedrock. Validated before any build or deploy. Secrets are never stored here; the spec names the environment variables or IAM roles that supply them.",
   "type": "object",
@@ -96,7 +96,7 @@
           "pattern": "^[a-z_][a-z0-9_]*$"
         },
         "runtime_requirement": {
-          "description": "Pinned runtime module dependency, e.g. division-runtime==1.4.2. The generated project depends on this exact version.",
+          "description": "Pinned runtime module dependency, e.g. agent-runtime==1.4.2. The generated project depends on this exact version.",
           "type": "string",
           "pattern": "^[A-Za-z0-9._-]+==[0-9][A-Za-z0-9.!+_-]*$"
         }
@@ -295,7 +295,7 @@
                 "service": { "type": "string", "default": "bedrock-agentcore" },
                 "region": {
                   "type": "string",
-                  "description": "Signing region. Defaults to the runtime's region."
+                  "description": "Signing region. Defaults to the main agent's model.region."
                 }
               }
             },

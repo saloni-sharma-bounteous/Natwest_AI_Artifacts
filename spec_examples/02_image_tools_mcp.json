@@ -2,7 +2,7 @@
   "name": "support-agent",
   "version": "1.2.0",
   "description": "Project build plus image deploy, with local tool, IAM and OAuth MCP servers, guardrail and response format.",
-  "build": { "package_name": "support_agent", "runtime_requirement": "division-runtime==1.4.2" },
+  "build": { "package_name": "support_agent", "runtime_requirement": "agent-runtime==1.4.2" },
   "deploy": {
     "image": {
       "repository": "123456789012.dkr.ecr.eu-west-2.amazonaws.com/support-agent",

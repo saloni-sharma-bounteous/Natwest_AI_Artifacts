@@ -1,7 +1,7 @@
 {
   "name": "coordinator",
   "version": "0.3.1",
-  "build": { "package_name": "coordinator", "runtime_requirement": "division-runtime==1.4.2" },
+  "build": { "package_name": "coordinator", "runtime_requirement": "agent-runtime==1.4.2" },
   "model": { "model_id": "us.anthropic.claude-sonnet-4-6", "region": "eu-west-2" },
   "system_prompt": "prompts/main.md",
   "tools": [{ "name": "calc", "entrypoint": "tools.math.calc" }],
